@@ -100,6 +100,7 @@
     tap() { tone(0, note(10), 0.05, { vol: 0.07 }); },
     start() { [5, 7, 8, 10].forEach((n, i) => pluck(i * 0.075, n)); thump(0.3); },
     pick(kind) { pluck(0, 7 + kind, 0.09); pluck(0.06, 8 + kind * 2, 0.14); },            // deeper plays sound higher
+    unlock() { [7, 9, 11, 14].forEach((n, i) => pluck(i * 0.07, n, i === 3 ? 0.4 : 0.12)); thump(0.21); },
     copy() { pluck(0, 12, 0.08); pluck(0.08, 15, 0.22); },
     sound() { pluck(0, 8, 0.08); pluck(0.07, 10, 0.14); },
 

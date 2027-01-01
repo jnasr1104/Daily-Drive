@@ -13,6 +13,9 @@
     runoff: 12, spike: 4,                                  // seconds lost after a tackle in bounds, or to spike it
     // running plays
     backSpeed: 7, cut: 6.2, turn: 22, cutCost: 0.8,                      // turn: how sharply tacklers can change direction
+    // after a catch: how fast receivers cut, how quickly they plant and go, and the speed a cut costs them
+    wrCut: 7, wrSnap: 80, wrCost: 0.5,
+    rushIn: 5, wrTurn: 16,                                 // tacklers arrive at this speed, and turn this sharply
     lineHold: 2.4, blockHold: 2.2, read: 0.85, chase: 6, chaseLine: 4.8,
     // field goals: aim swings this many degrees each way, in this many seconds
     swing: 14, swingTime: 1.9, powerTime: 1.7,
@@ -262,17 +265,18 @@
   }
   // Whoever has the ball always runs forward. s.steer is the x he heads for; cutting hard costs forward speed.
   function carry(s, top, ahead) {
-    const r = s.runner, dt = STEP, to = s.steer === null ? ahead : s.steer, cut = TUNE.cut;
-    const want = Math.max(-cut, Math.min(cut, (to - r.x) * 5)), ease = 32 * dt;
+    const r = s.runner, dt = STEP, to = s.steer === null ? ahead : s.steer;
+    const [cut, snap, cost] = s.rush ? [TUNE.cut, 32, TUNE.cutCost] : [TUNE.wrCut, TUNE.wrSnap, TUNE.wrCost];
+    const want = Math.max(-cut, Math.min(cut, (to - r.x) * 5)), ease = snap * dt;
     s.vx += Math.max(-ease, Math.min(ease, want - s.vx));
     r.x += s.vx * dt;
-    r.y += Math.sqrt(top ** 2 - TUNE.cutCost * s.vx ** 2) * dt;
+    r.y += Math.sqrt(top ** 2 - cost * s.vx ** 2) * dt;
     s.ball.x = r.x; s.ball.y = r.y;
   }
   // Tacklers chase with momentum, so a sharp cut can leave them behind.
-  function chase(p, r, top, speed) {
+  function chase(s, p, r, top, speed) {
     const lead = Math.min(1, dist(p, r) / 14) * top, tx = r.x - p.x, ty = Math.max(r.y, Math.min(Math.max(p.y, r.y + lead * 0.5), r.y + lead)) - p.y;
-    const d = Math.hypot(tx, ty) || 1, ax = tx / d * speed - p.vx, ay = ty / d * speed - p.vy, a = Math.hypot(ax, ay) || 1, m = Math.min(a, TUNE.turn * STEP);
+    const d = Math.hypot(tx, ty) || 1, ax = tx / d * speed - p.vx, ay = ty / d * speed - p.vy, a = Math.hypot(ax, ay) || 1, m = Math.min(a, (s.rush ? TUNE.turn : TUNE.wrTurn) * STEP);
     p.vx += ax / a * m; p.vy += ay / a * m;
     p.x += p.vx * STEP; p.y += p.vy * STEP;
   }
@@ -307,7 +311,7 @@
         else if (s.rush.fake) move(p, p.hx - s.rush.side * 3, p.y, 3, dt);      // they bite on the fake
         else if (s.rush.base === 'draw') move(p, p.x, p.hy + 2.5, 2.5, dt);     // they drop back for a pass
       } else {
-        chase(p, b, T.backSpeed, p.role === 'rush' ? T.chaseLine : T.chase);
+        chase(s, p, b, T.backSpeed, p.role === 'rush' ? T.chaseLine : T.chase);
       }
     }
     if (s.phase !== 'run') return;
@@ -338,7 +342,7 @@
     // Defenders
     for (const p of s.df) {
       if (s.phase === 'run') {
-        chase(p, s.runner, T.runSpeed, p.role === 'rush' ? 5 : T.pursuit);
+        chase(s, p, s.runner, T.runSpeed, p.role === 'rush' ? 5 : T.pursuit);
       } else if (p.role === 'rush') {
         if (s.phase === 'air') continue;
         if (p.free || s.t > p.shed) move(p, s.qb.x, s.qb.y, p.free ? 4.1 : T.rushSpeed, dt);
@@ -394,7 +398,9 @@
     if (dd - dr < -1.6 && dd < 0.6) return finish(s, 'int', to.y);
     if (dd - dr < TUNE.breakup) return finish(s, 'inc', s.los, { why: 'Broken up' });
     s.runner = w;
-    s.phase = 'run';
+    s.phase = 'run'; s.caught = w.y;
+    // Tacklers arrive at a run, so they overshoot if he cuts.
+    for (const p of s.df) { const d = dist(p, w) || 1, v = p.role === 'rush' ? 0 : TUNE.rushIn; p.vx = (w.x - p.x) / d * v; p.vy = (w.y - p.y) / d * v; }
     if (w.y >= GOAL) finish(s, 'td', GOAL);
   }
 

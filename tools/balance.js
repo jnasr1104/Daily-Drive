@@ -3,7 +3,7 @@
 // Example: node tools/balance.js decent 400 '{"cbSpeed":6.6}'
 const S = require('../sim.js');
 const [only, count, tweaks] = process.argv.slice(2);
-const { steer, clock = 0, ...tune } = JSON.parse(tweaks || '{}');
+const { steer, juke, clock = 0, ...tune } = JSON.parse(tweaks || '{}');
 Object.assign(S.TUNE, tune);
 
 // skill: throw error in yards, and how much separation the bot waits for.
@@ -25,7 +25,9 @@ function drive(seed, bot, log) {
     log.looks[s.look] = (log.looks[s.look] || 0) + 1;
     S.snap(s);
     let guard = 0;
+    let caught = null;
     while (s.phase !== 'done' && guard++ < 3000) {
+      if (!s.rush && s.runner && caught === null) caught = s.runner.y;
       if (!s.rush && s.phase === 'live' && s.t > bot.wait) {
         let best = null, bs = -9;
         for (const w of s.wr) {
@@ -42,7 +44,18 @@ function drive(seed, bot, log) {
         }
       }
       if (s.phase === 'run') {                       // head for the widest gap ahead
-        if (bot.steer && guard % bot.steer === 0 && (!s.rush || s.rb.y > d.los - 2)) {
+        if (juke && !s.rush) {                       // a skilled player: try left, straight and right, keep the best
+          if (guard % juke === 0) {
+            let best = null, far = -1;
+            for (const to of [null, s.runner.x - 12, s.runner.x + 12]) {
+              const c = structuredClone(s); c.steer = to;
+              for (let n = 0; n < 40 && c.phase !== 'done'; n++) S.step(c);
+              c.steer = null; while (c.phase !== 'done') S.step(c);
+              if (c.result.y > far + 0.1) { far = c.result.y; best = to; }
+            }
+            s.steer = best;
+          }
+        } else if (bot.steer && guard % bot.steer === 0 && (!s.rush || s.rb.y > d.los - 2)) {
           let best = null, room = -1;
           for (let x = Math.max(1, s.runner.x - 8); x <= Math.min(35, s.runner.x + 8); x += 1) {
             const at = { x, y: s.runner.y + 2 + Math.abs(x - s.runner.x) * 0.8 };
@@ -59,6 +72,7 @@ function drive(seed, bot, log) {
     if (s.rush) { log.runs.n++; log.runs.y += s.result.y - d.los; if (s.result.y - d.los < 1) log.runs.stuffed++; if (s.result.y - d.los > 15) log.runs.big++; }
     else if (s.result.type === 'run') { log.gain += s.result.y - d.los; }
     if (s.result.type === 'td') { const k = s.look + (100 - d.los > 30 ? ' long' : ' short'); log.tds[k] = (log.tds[k] || 0) + 1; }
+    if (caught !== null && s.phase === 'done' && ['run', 'td'].includes(s.result.type)) { log.yac.n++; log.yac.y += s.result.y - caught; if (s.result.y - caught > 12) log.yac.big++; }
     S.applyPlay(d, s.result);
     if (d.running && !d.over) S.restart(d, d.timeouts ? 'timeout' : d.clock <= S.TUNE.runoff && S.canSpike(d) ? 'spike' : 'run');
   }
@@ -76,9 +90,9 @@ const bots = {
 for (const [name, bot] of Object.entries(bots)) {
   if (steer !== undefined) bot.steer = steer;
   if (only && only !== 'all' && only !== name) continue;
-  const log = { plays: {}, over: {}, looks: {}, tds: {}, gain: 0, n: 0, runs: { n: 0, y: 0, stuffed: 0, big: 0 } };
+  const log = { plays: {}, over: {}, looks: {}, tds: {}, gain: 0, n: 0, yac: { n: 0, y: 0, big: 0 }, runs: { n: 0, y: 0, stuffed: 0, big: 0 } };
   const N = +count || 400;
   for (let i = 0; i < N; i++) drive(i * 7919 + 1, bot, log);
   const pct = (a, b) => Math.round(a / (b || 1) * 100) + '%', R = log.runs, P = log.plays;
-  console.log(`${name}: wins ${pct((log.over.td || 0) + (log.over.fg || 0), N)} | tied or down 1-2: ${pct(...log.kickDays)}, down 3-6: ${pct(...log.tdDays)} | ${(log.n / N).toFixed(1)} plays | runs ${(R.y / R.n).toFixed(1)} yd, stuffed ${pct(R.stuffed, R.n)}, 15+ ${pct(R.big, R.n)} | kicks good ${pct(P.fg || 0, (P.fg || 0) + (P.miss || 0))} | ends ${JSON.stringify(log.over)}`);
+  console.log(`${name}: wins ${pct((log.over.td || 0) + (log.over.fg || 0), N)} | tied or down 1-2: ${pct(...log.kickDays)}, down 3-6: ${pct(...log.tdDays)} | ${(log.n / N).toFixed(1)} plays | runs ${(R.y / R.n).toFixed(1)} yd, stuffed ${pct(R.stuffed, R.n)}, 15+ ${pct(R.big, R.n)} | after catch ${(log.yac.y / log.yac.n).toFixed(1)} yd, 12+ ${pct(log.yac.big, log.yac.n)} | kicks good ${pct(P.fg || 0, (P.fg || 0) + (P.miss || 0))} | ends ${JSON.stringify(log.over)}`);
 }

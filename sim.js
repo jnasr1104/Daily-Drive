@@ -10,6 +10,10 @@
     manLag: 0.37, reactDelay: 0.33, ballSpeed: 29, maxThrow: 48,
     rushSpeed: 5.4, shedMin: 3.7, shedMax: 5.6,
     catchRadius: 2.2, breakup: 0.45, hurry: 12, spike: 4,
+    // running plays
+    backSpeed: 7, cut: 6.2, lineHold: 2.4, blockHold: 2.2, read: 0.85, chase: 6, chaseLine: 4.8,
+    // field goals: aim swings this many degrees each way, in this many seconds
+    swing: 14, swingTime: 1.9, powerTime: 1.7, maxKick: 58,
   };
 
   function rng(seed) {
@@ -38,6 +42,12 @@
     post: { name: 'Deep Post', kind: 'Deep', routes: [R([[0, 13], [8, 30]]), R([[1, 9], [14, 11]]), R([[0, 5], [-7, 6]]), R([[0, 30]])] },
     hitchgo: { name: 'Hitch & Go', kind: 'Deep', routes: [R([[0, 7], [0.5, 6], [-1, 30]]), R([[0, 8], [10, 12]]), R([[0, 4], [-8, 5]]), R([[0, 7], [0.5, 6], [-1, 30]])] },
   };
+  // Running plays: where the gap opens, in yards from the middle.
+  const RUNS = {
+    dive: { name: 'Inside Run', hole: 0 },
+    tackleL: { name: 'Off Tackle Left', hole: -5 }, tackleR: { name: 'Off Tackle Right', hole: 5 },
+    sweepL: { name: 'Sweep Left', hole: -11 }, sweepR: { name: 'Sweep Right', hole: 11 },
+  };
   const KINDS = ['Quick', 'Medium', 'Deep'].map(k => Object.keys(PLAYS).filter(p => PLAYS[p].kind === k));
 
   function route(play, i, los) {
@@ -60,18 +70,22 @@
   function newDrive(seed) {
     const r = rng(seed);
     const yards = 55 + Math.floor(r() * 26);
-    const los = GOAL - yards;
+    const los = GOAL - yards, extra = r() * 18, timeouts = 1 + Math.floor(r() * 3), deficit = 1 + Math.floor(r() * 6);
     return {
       seed, los, start: los, first: los + 10, down: 1,
-      clock: Math.round(yards * 0.85 + 5 + r() * 18), timeouts: 1 + Math.floor(r() * 3),
-      deficit: 4 + Math.floor(r() * 3), opponent: pick(r, TEAMS),
+      clock: Math.round(yards * 0.85 + 13 + extra - (deficit <= 3 ? 8 : 0)),   // less time when a field goal is enough
+      timeouts, deficit, opponent: pick(r, TEAMS),
       plays: [], over: null, running: false, pending: false,
     };
   }
   function offers(d) {
     const r = rng(mix(d.seed, d.plays.length * 2 + 1));
-    return KINDS.map(k => pick(r, k));
+    const skip = Math.floor(r() * 3);                       // one run, then two different kinds of pass
+    return [pick(r, Object.keys(RUNS)), ...KINDS.filter((_, i) => i !== skip).map(k => pick(r, k))];
   }
+  // A field goal is worth 3, so it's only offered when that ties or wins it.
+  const kickYards = d => GOAL - d.los + 17;
+  const canKick = d => !d.over && d.deficit <= 3 && kickYards(d) <= TUNE.maxKick;
 
   // Apply a finished play to the drive.
   function applyPlay(d, res) {
@@ -82,6 +96,11 @@
     if (res.type === 'td') {
       d.plays.push({ t: 'td', g: GOAL - d.los });
       d.los = GOAL; d.over = 'td';
+      return;
+    }
+    if (res.type === 'fg' || res.type === 'miss') {
+      d.plays.push({ t: res.type, g: kickYards(d) });
+      d.over = res.type === 'miss' ? 'miss' : d.deficit === 3 ? 'tie' : 'fg';
       return;
     }
     if (res.type === 'int') { d.plays.push({ t: 'int', g: 0 }); d.over = 'int'; return; }
@@ -118,7 +137,8 @@
       los, look, playId, t: 0, phase: 'set', acc: 0, ball: null, runner: null, result: null,
       qb: { x: WIDTH / 2, y: los - 6 }, wr: [], ol: [], df: [], jukes: 1, juke: null,
     };
-    STARTS.forEach((x, i) => s.wr.push({ x, y: los - 0.5, path: route(playId, i, los), leg: 0, hist: [], i }));
+    const rush = RUNS[playId];
+    STARTS.forEach((x, i) => s.wr.push({ x, y: los - 0.5, path: rush ? [] : route(playId, i, los), leg: 0, hist: [], i }));
     for (let i = 0; i < 5; i++) s.ol.push({ x: 18 + (i - 2) * 1.9, y: los - 1 });
     for (let i = 0; i < 4; i++) {
       s.df.push({ role: 'rush', x: 18 + (i - 1.5) * 2.2, y: los + 1, shed: TUNE.shedMin + r() * (TUNE.shedMax - TUNE.shedMin) });
@@ -140,7 +160,58 @@
       }
     }
     s.df.forEach(p => { p.hx = p.x; p.hy = p.y; p.stun = 0; });
+    if (rush) {
+      s.rush = true; s.hole = 18 + rush.hole; s.steer = null; s.vx = 0;
+      s.rb = { x: 18 - (Math.sign(rush.hole) || 1) * 2.6, y: los - 6.2 };
+      s.df.forEach(p => { p.held = 0; p.hold = (p.role === 'rush' ? TUNE.lineHold : TUNE.blockHold) * (0.75 + r() * 0.5); p.read = TUNE.read * (0.8 + r() * 0.5); });
+      // Everyone blocks the nearest defender nobody else has: linemen first, then receivers.
+      const taken = new Set();
+      for (const b of [...s.ol, ...s.wr]) {
+        const lineman = s.ol.includes(b);
+        const open = s.df.filter(p => !taken.has(p) && !p.deep).sort((p, q) => (lineman ? (q.role === 'rush') - (p.role === 'rush') : 0) || dist(p, b) - dist(q, b));
+        b.mate = open[0] || null;
+        if (b.mate) taken.add(b.mate);
+      }
+    }
     return s;
+  }
+
+  // ---------- field goals ----------
+  function newKick(d) {
+    const los = d.los, s = {
+      los, kick: true, yards: kickYards(d), phase: 'aim', t: 0, w: 0, angle: TUNE.swing, power: 0, ball: null, runner: null, result: null,
+      qb: { x: 16.6, y: los - 8.6 }, rb: { x: 19, y: los - 7 }, wr: [], ol: [], df: [],
+    };
+    for (let i = 0; i < 7; i++) s.ol.push({ x: 18 + (i - 3) * 1.9, y: los - 1 });
+    for (let i = 0; i < 8; i++) s.df.push({ role: 'rush', x: 18 + (i - 3.5) * 1.9, y: los + 1, stun: 0 });
+    return s;
+  }
+  // How hard the kick has to be, from 0 to 1.
+  const needPower = s => Math.max(0.05, (s.yards - 24) / 38);
+  function tapKick(s) {                                     // first tap sets the aim, second sets the power
+    if (s.phase === 'aim') { s.phase = 'power'; s.w = 0; s.power = 0; }
+    else if (s.phase === 'power') {
+      s.phase = 'kick';
+      s.ball = { x: 18, y: s.los - 7, h: 0, gone: 0 };
+    }
+  }
+  function stepKick(s) {
+    if (s.phase === 'aim') { s.w += STEP; s.angle = TUNE.swing * Math.cos(s.w / TUNE.swingTime * 2 * Math.PI); return; }
+    if (s.phase === 'power') { s.w += STEP; const u = s.w / TUNE.powerTime % 1; s.power = u < 0.5 ? u * 2 : 2 - u * 2; return; }
+    s.t += STEP;
+    const b = s.ball, range = 25 + s.power * 38, a = s.angle * Math.PI / 180;
+    b.gone += 30 * STEP;
+    b.x = 18 + Math.tan(a) * b.gone; b.y = s.los - 7 + b.gone;
+    b.h = Math.max(0, 36 * b.gone / range * (1 - b.gone / range));
+    s.df.forEach(p => move(p, 18 + (p.x - 18) * 0.9, s.los - 2, 1.5, STEP));
+    s.qb.y = Math.min(s.los - 7.6, s.qb.y + 3 * STEP);
+    const off = Math.abs(Math.tan(a) * s.yards);
+    if (s.power < needPower(s)) { if (b.gone >= range) finish(s, 'miss', s.los, { why: 'Short' }); }
+    else if (b.gone >= s.yards) {
+      if (off < 3) finish(s, 'fg', s.los);
+      else if (off < 3.5) finish(s, 'miss', s.los, { why: 'Off the upright' });
+      else finish(s, 'miss', s.los, { why: s.angle < 0 ? 'Wide left' : 'Wide right' });
+    }
   }
 
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -162,7 +233,7 @@
     s.target = s.wr.reduce((a, b) => (dist(a, to) < dist(b, to) ? a : b));
   }
   function juke(s, dir) {
-    if (s.phase !== 'run' || s.juke || s.jukes <= 0) return false;
+    if (s.phase !== 'run' || s.rush || s.juke || s.jukes <= 0) return false;
     s.jukes--;
     s.juke = { dir, t: 0.28 };
     s.df.forEach(p => { if (dist(p, s.runner) < 3.5) p.stun = 0.7; });
@@ -173,8 +244,51 @@
     s.result = Object.assign({ type, y, time: s.t }, extra);
   }
 
+  // ---------- running plays ----------
+  // The back always runs forward. s.steer is the x he heads for; cutting hard costs forward speed.
+  function stepRush(s) {
+    const dt = STEP, T = TUNE, b = s.rb;
+    s.t += dt;
+    if (s.phase === 'live') {
+      move(b, s.qb.x + Math.sign(b.x - s.qb.x) * 0.7, s.qb.y + 0.4, 6, dt);
+      if (s.t >= 0.35) { s.phase = 'run'; s.runner = b; s.ball = { x: b.x, y: b.y }; }
+    }
+    const blocked = new Set();
+    for (const o of [...s.ol, ...s.wr]) {
+      const m = o.mate;
+      if (!m || m.held >= m.hold) continue;
+      const d = dist(m, b) || 1;
+      move(o, m.x + (b.x - m.x) / d * 0.9, m.y + (b.y - m.y) / d * 0.9, s.ol.includes(o) ? 4.6 : 6.4, dt);
+      if (dist(o, m) < 1.4) blocked.add(m);
+    }
+    for (const p of s.df) {
+      if (blocked.has(p)) {                                 // driven back, and away from the gap
+        p.held += dt;
+        p.x += (Math.sign(p.x - s.hole) || 1) * (p.role === 'rush' ? 1.5 : 0.6) * dt;
+        p.y += 0.5 * dt;
+      } else if (s.t < p.read) {
+        if (p.role === 'rush') move(p, p.x, s.los - 0.5, 2, dt);
+      } else {
+        const lead = Math.min(1, dist(p, b) / 14) * T.backSpeed;
+        move(p, b.x, Math.max(b.y, Math.min(p.y, b.y + lead)), p.role === 'rush' ? T.chaseLine : T.chase, dt);
+      }
+    }
+    if (s.phase !== 'run') return;
+    const to = s.steer === null ? (b.y < s.los + 1 ? s.hole : b.x) : s.steer;
+    const want = Math.max(-T.cut, Math.min(T.cut, (to - b.x) * 5)), ease = 32 * dt;
+    s.vx += Math.max(-ease, Math.min(ease, want - s.vx));
+    b.x += s.vx * dt;
+    b.y += Math.sqrt(T.backSpeed ** 2 - s.vx ** 2) * dt;
+    s.ball.x = b.x; s.ball.y = b.y;
+    if (b.y >= GOAL) finish(s, 'td', GOAL);
+    else if (b.x <= 0 || b.x >= WIDTH) finish(s, 'run', b.y, { oob: true });
+    else if (s.df.some(p => dist(p, b) < (blocked.has(p) ? 0.75 : 1))) finish(s, 'run', b.y);
+  }
+
   function step(s) {
     if (s.phase === 'set' || s.phase === 'done') return;
+    if (s.kick) return stepKick(s);
+    if (s.rush) return stepRush(s);
     const dt = STEP, T = TUNE;
     s.t += dt;
 
@@ -257,6 +371,6 @@
     if (w.y >= GOAL) finish(s, 'td', GOAL);
   }
 
-  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, STARTS, rng, mix, route, newDrive, offers, applyPlay, restart, newPlay, snap, throwTo, juke, step, dist };
+  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, restart, newPlay, snap, throwTo, juke, step, dist };
   if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

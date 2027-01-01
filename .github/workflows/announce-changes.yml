@@ -1,0 +1,37 @@
+# Posts every update to main as a comment on one "Change log" issue and mentions the other
+# person, so GitHub emails them (and alerts them in the mobile app). Reply there to talk about it.
+name: Announce changes
+on:
+  push:
+    branches: [main]
+permissions:
+  issues: write
+concurrency: announce-changes   # one at a time, so only one issue is ever created
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PEOPLE: jnasr1104 joenasr
+    steps:
+      - name: Comment on the change log
+        run: |
+          jq -r --arg people "$PEOPLE" '
+            def safe: gsub("@"; "@\u200b") | gsub("<"; "&lt;");
+            .sender.login as $me
+            | ($people | split(" ") | map(select(. != $me) | "@" + .) | join(" ")) + " **\($me)** updated the game.\n",
+              (.commits[] | (.message | split("\n")) as $m
+                | select($m[0] | startswith("Merge ") | not)
+                | "- [\($m[0] | safe)](\(.url)) by \(.author.username // .author.name | safe)",
+                  "  Files: \([.added[], .modified[], .removed[]] | unique | map("`" + . + "`") | join(", "))"),
+              "\n[See everything that changed](\(.compare))"
+          ' "$GITHUB_EVENT_PATH" > body.md
+          cat body.md
+          repo="repos/$GITHUB_REPOSITORY"
+          issue=$(gh api "$repo/issues?state=all&labels=change-log&per_page=1" --jq '.[0].number // empty')
+          if [ -z "$issue" ]; then
+            issue=$(gh api "$repo/issues" -f title="Change log" -f 'labels[]=change-log' \
+              -f body="Every update to the game is posted here automatically. Reply to talk about one." --jq .number)
+          fi
+          gh api "$repo/issues/$issue/comments" -F body=@body.md --jq .html_url

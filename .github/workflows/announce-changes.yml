@@ -23,8 +23,7 @@ jobs:
             | ($people | split(" ") | map(select(. != $me) | "@" + .) | join(" ")) + " **\($me)** updated the game.\n",
               (.commits[] | (.message | split("\n")) as $m
                 | select($m[0] | startswith("Merge ") | not)
-                | "- [\($m[0] | safe)](\(.url)) by \(.author.username // .author.name | safe)",
-                  "  Files: \([.added[], .modified[], .removed[]] | unique | map("`" + . + "`") | join(", "))"),
+                | "- [\($m[0] | safe)](\(.url)) by \(.author.username // .author.name | safe)"),
               "\n[See everything that changed](\(.compare))"
           ' "$GITHUB_EVENT_PATH" > body.md
           cat body.md

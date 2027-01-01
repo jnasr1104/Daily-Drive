@@ -10,7 +10,7 @@
     manLag: 0.37, reactDelay: 0.33, ballSpeed: 29, maxThrow: 48,
     rushSpeed: 5.4, shedMin: 3.7, shedMax: 5.6,
     catchRadius: 2.2, breakup: 0.45,
-    spike: 2,                                              // seconds it takes to spike the ball
+    spike: 2, lineUp: 3,                                   // seconds it takes to spike the ball, or to line up for a play while the clock runs
     // running plays
     backSpeed: 7, cut: 6.2, turn: 22, cutCost: 0.8,                      // turn: how sharply tacklers can change direction
     // after a catch: how fast receivers cut, how quickly they plant and go, and the speed a cut costs them

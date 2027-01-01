@@ -1,0 +1,28 @@
+/* The "what changed" panel around the game in the hosted preview. Not part of the game itself. */
+body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; }
+#game { height: 100%; width: 100%; grid-row: 2; }
+#news { grid-row: 1; position: relative; z-index: 5; background: var(--deep); -webkit-user-select: text; user-select: text; }
+#newsbar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 14px; border: 0; background: var(--deep); color: var(--cream); font-size: 14px; text-align: left; }
+#newsbar span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
+#newsbar b { flex: none; text-decoration: underline; text-underline-offset: 3px; }
+.fresh #newsbar { background: var(--gold); color: var(--deep); }
+#newslist { display: none; position: absolute; inset: 100% 0 auto; max-height: calc(100vh - 44px); max-height: calc(100dvh - 44px); overflow-y: auto; padding: 16px 14px 24px; background: var(--deep); }
+.open #newslist { display: block; }
+#newslist h2 { margin: 0 0 4px; }
+#newslist > p { margin: 0 0 14px; font-size: 14px; color: var(--soft); }
+#newslist > button { display: none; width: 100%; margin-bottom: 14px; }
+.fresh #newslist > button { display: block; }
+#newslist ol { list-style: none; margin: 0; padding: 0; }
+#newslist li { padding: 14px 0; border-top: 2px solid var(--plum); font-size: 14px; }
+#newslist h3 { margin: 0 0 4px; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+#newslist li p { margin: 0 0 6px; color: var(--soft); white-space: pre-line; overflow-wrap: anywhere; }
+#newslist li.new h3 { color: var(--gold); }
+#newslist a { display: inline-block; padding: 10px 0; color: var(--cream); text-underline-offset: 3px; }
+#newslist a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+@media (min-width: 680px) {
+  body { grid-template: minmax(0, 1fr) / minmax(0, 500px) minmax(0, 340px); justify-content: center; }
+  #game { grid-area: 1 / 1; }
+  #news { grid-area: 1 / 2; }
+  #newsbar { display: none; }
+  #newslist { display: block; position: static; height: 100%; max-height: none; padding: 16px 20px 24px; }
+}

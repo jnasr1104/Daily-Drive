@@ -18,6 +18,7 @@ Then open http://localhost:8123 in a browser.
 | `ui.js` | Drawing, touch controls, menus and saving |
 | `style.css`, `index.html` | Page layout and colors |
 | `tools/balance.js` | Bots that play hundreds of drives to check difficulty: `node tools/balance.js` |
+| `tools/preview/` | Builds the hosted preview: the game on `main` plus a list of what changed |
 | `tools/matrix.js` | How each play does against each defense: `node tools/matrix.js` |
 
 ## Working together
@@ -27,3 +28,9 @@ Then open http://localhost:8123 in a browser.
 3. Save your work: `git add -A`, then `git commit -m "What I changed"`
 4. Send it up: `git push -u origin my-change`
 5. Open a pull request on GitHub, let the other person look, then merge it
+
+Open the pull request early, even if it isn't finished, and start its title with "WIP:" until it is. That way the other person can see your progress.
+
+- **Comment on code:** in the pull request's "Files changed" tab, click the + beside a line.
+- **Ideas and bugs:** open an issue.
+- **Hear about updates:** each update to `main` is posted to the "Change log" issue, which mentions the other person. For everything else, choose Watch, then "All Activity", at the top of the GitHub page.

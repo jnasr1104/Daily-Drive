@@ -11,6 +11,7 @@
     rushSpeed: 5.4, shedMin: 4.5, shedMax: 6.6, blitzShed: 3.5,             // seconds the line holds a pass rusher
     catchRadius: 2.2, breakup: 0.45,
     spike: 2, lineUp: 3,                                   // seconds it takes to spike the ball, or to line up for a play while the clock runs
+    clutch: 10,                                            // in the last seconds, only time you spend yourself comes off the clock
     // running plays
     backSpeed: 7, cut: 6.2, turn: 22, cutCost: 0.8,                      // turn: how sharply tacklers can change direction
     // after a catch: how fast receivers cut, how quickly they plant and go, and the speed a cut costs them
@@ -153,6 +154,9 @@
     d.running = false; d.over = 'clock';
     return true;
   }
+  // Time that passes without you (the result message, lining up) never takes the clock below the clutch mark.
+  const freeTime = (d, seconds) => Math.max(0, Math.min(seconds, d.clock - TUNE.clutch));
+  const drain = (d, seconds) => tick(d, freeTime(d, seconds));
   const canSpike = d => d.running && d.down < 4 && d.clock > TUNE.spike;
   function stopClock(d, how) {
     if (how === 'timeout' && d.running && d.timeouts > 0) d.timeouts--;
@@ -412,6 +416,6 @@
     if (w.y >= GOAL) finish(s, 'td', GOAL);
   }
 
-  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, tick, stopClock, canSpike, newPlay, snap, throwTo, step, dist };
+  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, tick, drain, freeTime, stopClock, canSpike, newPlay, snap, throwTo, step, dist };
   if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

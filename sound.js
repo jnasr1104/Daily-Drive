@@ -127,7 +127,11 @@
     kick() { thump(0, 210, 0.75, 0.2); noise(0, 0.06, { freq: 900, vol: 0.5 }); cheer(0.1, CROWD * 0.8); },
     good() { whistle(0, 0.16); [5, 8, 10, 12].forEach((n, i) => pluck(0.2 + i * 0.1, n, i === 3 ? 0.7 : 0.18, 0.13)); cheer(0, 0.5, { attack: 0.1 }); },
     noGood() { tone(0, 1250, 0.3, { type: 'triangle', vol: 0.12, to: 900 }); [4, 2, 0].forEach((n, i) => tone(0.25 + i * 0.17, note(n), i === 2 ? 0.5 : 0.16, { type: 'triangle', vol: 0.15 })); },
-    tick(left) { tone(0, left <= 5 ? 1175 : 880, 0.03, { vol: 0.07 }); thump(0, 70, 0.3, 0.12); thump(0.14, 60, 0.2, 0.12); },
+    tick(left) {                                                                         // a soft tick, tock; firmer in the last 10 seconds
+      const f = left % 2 ? 1 : 0.8, v = left <= 10 ? 1.7 : 1;
+      noise(0, 0.03, { freq: 2600 * f, q: 3, vol: 0.2 * v });
+      tone(0, (left <= 5 ? 1500 : 1100) * f, 0.03, { type: 'triangle', vol: 0.05 * v });
+    },
 
     // how it ended
     tackle() { noise(0, 0.13, { type: 'lowpass', freq: 1400, to: 200, vol: 0.55 }); thump(0, 130, 0.55); },

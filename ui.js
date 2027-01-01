@@ -179,24 +179,25 @@ function next() {
     (going ? `<div class="row"><button id="to" ${drive.timeouts ? '' : 'disabled'}>Timeout<small>${drive.timeouts ? drive.timeouts + ' left' : 'None left'}</small></button><button id="sp" ${S.canSpike(drive) ? '' : 'disabled'}>Spike it<small>Costs a down</small></button></div>` : ''),
     { ...Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => lineUp(() => ready(id)), 'pick', i)])), kick: cue(() => lineUp(lineUpKick), 'pick', 2), to: stop('timeout'), sp: stop('spike') });
 }
-const clockNote = () => drive.clock > S.TUNE.lineUp ? `Clock is running. Lining up takes ${S.TUNE.lineUp} seconds` : 'Not enough time to line up. Stop the clock!';
+const clockNote = () => {
+  const n = Math.ceil(S.freeTime(drive, S.TUNE.lineUp));
+  return n ? `Clock is running. Lining up takes ${n} ${n === 1 ? 'second' : 'seconds'}` : 'Clock is running. Lining up is free now, so hurry!';
+};
 function timeUp() { save(); record(); board(); A.play('horn'); }
 // Picking a play while the clock is running takes time off it, as the team gets set.
 function lineUp(then) {
-  if (drive.running) {
-    if (S.tick(drive, S.TUNE.lineUp)) { timeUp(); return next(); }
-    save(); $('clock').animate([{ color: '#ff6b5e', transform: 'scale(1.35)' }, { transform: 'scale(1)' }], 500);
+  if (drive.running && S.freeTime(drive, S.TUNE.lineUp)) {
+    S.drain(drive, S.TUNE.lineUp); save(); $('clock').animate([{ color: '#ff6b5e', transform: 'scale(1.35)' }, { transform: 'scale(1)' }], 500);
   }
   then(); board();
 }
 // The clock between plays, in real time. It waits while you're on the main menu or away from the page.
 function runClock(dt) {
   if (!drive.running || drive.over || $('game').classList.contains('menu') || (play && !['set', 'aim', 'done'].includes(play.phase))) return;
-  const was = Math.ceil(drive.clock), out = S.tick(drive, dt);
+  const was = Math.ceil(drive.clock), out = play && play.phase === 'done' ? S.drain(drive, dt) : S.tick(drive, dt);
   if (Math.ceil(drive.clock) !== was) { save(); board(); if ($('sp')) { $('sp').disabled = !S.canSpike(drive); $('note').textContent = clockNote(); } }
   if (!out) return;
-  timeUp();
-  if (!play || play.phase !== 'done') next();                 // otherwise the next screen is already on its way
+  timeUp(); next();
 }
 function ready(id) {
   choosing = null; play = S.newPlay(drive, id); aim = null;
@@ -351,7 +352,7 @@ function listen() {
   if (p && p.rush && heard.phase === 'live' && p.phase === 'run') A.play('handoff');
   const moving = p && !['set', 'aim', 'power', 'done'].includes(p.phase), ticking = drive.running && !$('game').classList.contains('menu');
   const second = moving ? Math.ceil(drive.clock - p.t) : ticking ? Math.ceil(drive.clock) : 0;
-  if (second > 0 && second <= 15 && second !== heard.second) A.play('tick', second);
+  if (second > 0 && second <= 30 && second !== heard.second) A.play('tick', second);
   heard = { phase: p ? p.phase : '', notch, second };
 }
 

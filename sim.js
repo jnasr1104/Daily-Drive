@@ -12,7 +12,8 @@
     catchRadius: 2.2, breakup: 0.45,
     runoff: 12, spike: 4,                                  // seconds lost after a tackle in bounds, or to spike it
     // running plays
-    backSpeed: 7, cut: 6.2, lineHold: 2.4, blockHold: 2.2, read: 0.85, chase: 6, chaseLine: 4.8,
+    backSpeed: 7, cut: 6.2, turn: 22, cutCost: 0.8,                      // turn: how sharply tacklers can change direction
+    lineHold: 2.4, blockHold: 2.2, read: 0.85, chase: 6, chaseLine: 4.8,
     // field goals: aim swings this many degrees each way, in this many seconds
     swing: 14, swingTime: 1.9, powerTime: 1.7,
   };
@@ -30,7 +31,7 @@
 
   // Routes are waypoints relative to the receiver. Positive x means toward the middle.
   // "sit" stops at the last waypoint; otherwise the receiver keeps running.
-  const STARTS = [4, 10, 26, 32];
+  const STARTS = [4, 10, 26, 32], TRIPS = [4, 21, 26.5, 32], TIGHT = [8, 12.5, 23.5, 28];
   const R = (pts, sit) => ({ pts, sit: !!sit });
   const PLAYS = {
     slants: { name: 'Slants', kind: 'Quick', routes: [R([[0, 3], [9, 9]]), R([[0, 2], [-7, 4]]), R([[0, 5], [0, 7]], 1), R([[0, 3], [9, 9]])] },
@@ -39,24 +40,39 @@
     outs: { name: 'Sideline Outs', kind: 'Medium', routes: [R([[2, 10], [-6, 10]]), R([[0, 14], [5, 22]]), R([[0, 7], [-10, 7]]), R([[2, 13], [-6, 13]])] },
     smash: { name: 'Smash', kind: 'Medium', routes: [R([[0, 6], [1, 5]], 1), R([[0, 10], [-9, 20]]), R([[0, 10], [-9, 20]]), R([[0, 6], [1, 5]], 1)] },
     curls: { name: 'Curls', kind: 'Medium', routes: [R([[0, 14], [1, 11]], 1), R([[2, 9], [3, 7]], 1), R([[2, 5], [14, 9]]), R([[0, 14], [1, 11]], 1)] },
+    hitches: { name: 'Quick Hitches', kind: 'Quick', routes: [R([[0, 6], [0.5, 5]], 1), R([[0, 7], [0.5, 6]], 1), R([[0, 7], [0.5, 6]], 1), R([[0, 6], [0.5, 5]], 1)] },
+    shallow: { name: 'Shallow Cross', kind: 'Quick', at: TRIPS, routes: [R([[1, 3], [22, 5]]), R([[0, 9], [7, 11]]), R([[0, 5], [0.5, 6]], 1), R([[0, 20]])] },
+    flats: { name: 'Slant & Flat', kind: 'Quick', at: TIGHT, routes: [R([[0, 3], [8, 9]]), R([[0, 1], [-8, 4]]), R([[0, 1], [-8, 4]]), R([[0, 3], [8, 9]])] },
+    digs: { name: 'Dig Routes', kind: 'Medium', routes: [R([[0, 12], [16, 12]]), R([[0, 4], [-6, 5]]), R([[0, 20]]), R([[0, 9], [14, 9]])] },
+    flood: { name: 'Flood', kind: 'Medium', at: TRIPS, routes: [R([[0, 9], [10, 11]]), R([[0, 12], [-10, 14]]), R([[0, 3], [-8, 4]]), R([[0, 28]])] },
+    comeback: { name: 'Comebacks', kind: 'Medium', routes: [R([[0, 15], [-2, 12]], 1), R([[0, 6], [8, 8]]), R([[0, 11], [1, 9]], 1), R([[0, 15], [-2, 12]], 1)] },
+    corners: { name: 'Deep Corners', kind: 'Deep', at: TIGHT, routes: [R([[0, 13], [-7, 25]]), R([[0, 6], [9, 7]]), R([[0, 9], [4, 24]]), R([[0, 13], [-7, 25]])] },
+    swtch: { name: 'Switch Verticals', kind: 'Deep', routes: [R([[5, 7], [6, 30]]), R([[-5, 7], [-6, 30]]), R([[-5, 7], [-6, 30]]), R([[5, 7], [6, 30]])] },
+    shot: { name: 'Trips Shot', kind: 'Deep', at: TRIPS, routes: [R([[0, 12], [11, 30]]), R([[0, 7], [-9, 9]]), R([[0, 14], [5, 30]]), R([[0, 30]])] },
     verts: { name: 'Four Verticals', kind: 'Deep', routes: [R([[-1, 30]]), R([[2, 10], [2, 30]]), R([[2, 10], [2, 30]]), R([[-1, 30]])] },
     post: { name: 'Deep Post', kind: 'Deep', routes: [R([[0, 13], [8, 30]]), R([[1, 9], [14, 11]]), R([[0, 5], [-7, 6]]), R([[0, 30]])] },
     hitchgo: { name: 'Hitch & Go', kind: 'Deep', routes: [R([[0, 7], [0.5, 6], [-1, 30]]), R([[0, 8], [10, 12]]), R([[0, 4], [-8, 5]]), R([[0, 7], [0.5, 6], [-1, 30]])] },
   };
-  // Running plays: where the gap opens, in yards from the middle.
-  const RUNS = {
-    dive: { name: 'Inside Run', hole: 0 },
-    tackleL: { name: 'Off Tackle Left', hole: -5 }, tackleR: { name: 'Off Tackle Right', hole: 5 },
-    sweepL: { name: 'Sweep Left', hole: -11 }, sweepR: { name: 'Sweep Right', hole: 11 },
-  };
+  // Every pass can also come mirrored, left to right.
+  for (const id of Object.keys(PLAYS)) {
+    const p = PLAYS[id]; p.base = id; p.at = p.at || STARTS;
+    PLAYS[id + 'M'] = { ...p, at: p.at.map(x => WIDTH - x).reverse(), routes: [...p.routes].reverse() };
+  }
+  // Running plays: where the gap opens, in yards from the middle. Each one goes left or right.
+  // delay: a late handoff. fake: the back starts the other way first. Both keep defenders guessing longer.
+  const RUNS = {};
+  for (const [base, name, hole, more] of [
+    ['inside', 'Inside Run', 1.8], ['tackle', 'Off Tackle', 5], ['sweep', 'Sweep', 11],
+    ['draw', 'Draw', 2.5, { delay: 0.85, read: 0.55 }], ['counter', 'Counter', 6, { fake: true, read: 0.45 }], ['toss', 'Toss', 14, { delay: 0.2 }],
+  ]) for (const [side, word] of [[-1, 'Left'], [1, 'Right']]) RUNS[base + word[0]] = { base, name: `${name} ${word}`, hole: hole * side, side, delay: 0.35, read: 0, ...more };
   const KINDS = ['Quick', 'Medium', 'Deep'].map(k => Object.keys(PLAYS).filter(p => PLAYS[p].kind === k));
 
   function route(play, i, los) {
-    const side = STARTS[i] < WIDTH / 2 ? 1 : -1;
+    const x0 = PLAYS[play].at[i], side = x0 < WIDTH / 2 ? 1 : -1;
     const r = PLAYS[play].routes[i];
-    const pts = r.pts.map(([x, y]) => ({ x: STARTS[i] + x * side, y: los + y }));
+    const pts = r.pts.map(([x, y]) => ({ x: x0 + x * side, y: los + y }));
     if (!r.sit) {
-      const a = pts.length > 1 ? pts[pts.length - 2] : { x: STARTS[i], y: los };
+      const a = pts.length > 1 ? pts[pts.length - 2] : { x: x0, y: los };
       const b = pts[pts.length - 1];
       const d = Math.hypot(b.x - a.x, b.y - a.y);
       pts.push({ x: b.x + (b.x - a.x) / d * 40, y: b.y + (b.y - a.y) / d * 40 });
@@ -74,15 +90,21 @@
     const los = GOAL - yards, extra = r() * 18, timeouts = 1 + Math.floor(r() * 3), deficit = Math.floor(r() * 7);   // 0 is a tie game
     return {
       seed, los, start: los, first: los + 10, down: 1,
-      clock: Math.round(yards * 0.85 + 13 + extra - (deficit <= 2 ? 22 : 0)),   // less time when a field goal is enough
+      clock: Math.round(yards * 0.85 + 19 + extra - (deficit <= 2 ? 22 : 0)),   // less time when a field goal is enough
       timeouts, deficit, opponent: pick(r, TEAMS),
       plays: [], over: null, running: false, pending: false,
     };
   }
+  // One run, then two different kinds of pass. Nothing offered on one down comes back on the next.
   function offers(d) {
-    const r = rng(mix(d.seed, d.plays.length * 2 + 1));
-    const skip = Math.floor(r() * 3);                       // one run, then two different kinds of pass
-    return [pick(r, Object.keys(RUNS)), ...KINDS.filter((_, i) => i !== skip).map(k => pick(r, k))];
+    let last = [], ids = [];
+    for (let n = 0; n <= d.plays.length; n++) {
+      const r = rng(mix(d.seed, n * 2 + 1)), skip = Math.floor(r() * 3);
+      const from = (book, list) => pick(r, list.filter(id => !last.includes(book[id].base)));
+      ids = [from(RUNS, Object.keys(RUNS)), ...KINDS.filter((_, i) => i !== skip).map(k => from(PLAYS, k))];
+      last = ids.map(id => (RUNS[id] || PLAYS[id]).base);
+    }
+    return ids;
   }
   // A field goal is offered past midfield, when its 3 points would win the game.
   const kickYards = d => GOAL - d.los + 17;
@@ -141,10 +163,10 @@
     const los = d.los, look = pick(r, LOOKS);
     const s = {
       los, look, playId, t: 0, phase: 'set', acc: 0, ball: null, runner: null, result: null,
-      qb: { x: WIDTH / 2, y: los - 6 }, wr: [], ol: [], df: [], jukes: 1, juke: null,
+      qb: { x: WIDTH / 2, y: los - 6 }, wr: [], ol: [], df: [], steer: null, vx: 0,
     };
-    const rush = RUNS[playId];
-    STARTS.forEach((x, i) => s.wr.push({ x, y: los - 0.5, path: rush ? [] : route(playId, i, los), leg: 0, hist: [], i }));
+    const rush = RUNS[playId], at = rush ? STARTS : PLAYS[playId].at;
+    at.forEach((x, i) => s.wr.push({ x, y: los - 0.5, path: rush ? [] : route(playId, i, los), leg: 0, hist: [], i }));
     for (let i = 0; i < 5; i++) s.ol.push({ x: 18 + (i - 2) * 1.9, y: los - 1 });
     for (let i = 0; i < 4; i++) {
       s.df.push({ role: 'rush', x: 18 + (i - 1.5) * 2.2, y: los + 1, shed: TUNE.shedMin + r() * (TUNE.shedMax - TUNE.shedMin) });
@@ -154,7 +176,7 @@
       [[4, 6], [13, 7], [23, 7], [32, 6]].forEach(([x, y]) => s.df.push({ role: 'zone', x, y: cap(los + y), r: 8 }));
       [[7, 17], [18, 19], [29, 17]].forEach(([x, y]) => s.df.push({ role: 'zone', x, y: cap(los + y), r: 10, deep: true }));
     } else {
-      STARTS.forEach((x, i) => s.df.push({ role: 'man', x, y: cap(los + (look === 'blitz' ? 3 : 5)), m: i }));
+      at.forEach((x, i) => s.df.push({ role: 'man', x, y: cap(los + (look === 'blitz' ? 3 : 5)), m: i }));
       if (look === 'blitz') {
         const side = r() < 0.5 ? -1 : 1;
         s.df.push({ role: 'rush', x: 18 + side * 6.5, y: los + 2, shed: 0, free: true });
@@ -165,14 +187,14 @@
         [[10, 15], [26, 15]].forEach(([x, y]) => s.df.push({ role: 'zone', x, y: cap(los + y), r: 9, deep: true }));
       }
     }
-    s.df.forEach(p => { p.hx = p.x; p.hy = p.y; p.stun = 0; });
+    s.df.forEach(p => { p.hx = p.x; p.hy = p.y; p.vx = 0; p.vy = 0; });
     if (rush) {
-      s.rush = true; s.hole = 18 + rush.hole; s.steer = null; s.vx = 0;
-      s.rb = { x: 18 - (Math.sign(rush.hole) || 1) * 2.6, y: los - 6.2 };
-      s.df.forEach(p => { p.held = 0; p.hold = (p.role === 'rush' ? TUNE.lineHold : TUNE.blockHold) * (0.75 + r() * 0.5); p.read = TUNE.read * (0.8 + r() * 0.5); });
+      s.rush = rush; s.hole = 18 + rush.hole + (r() - 0.5) * 2;
+      s.rb = { x: 18 - rush.side * (rush.fake ? -2.6 : 2.6), y: los - 6.2 };
+      s.df.forEach(p => { p.held = 0; p.hold = (p.role === 'rush' ? TUNE.lineHold : TUNE.blockHold) * (0.75 + r() * 0.5); p.read = TUNE.read * (0.8 + r() * 0.5) + (p.role === 'rush' ? 0 : rush.read); if (p.role === 'rush') p.hold += rush.delay - 0.35; });
       // Everyone blocks the nearest defender nobody else has: linemen first, then receivers.
       const taken = new Set();
-      for (const b of [...s.ol, ...s.wr]) {
+      for (const b of [...s.ol, ...s.wr].sort((p, q) => s.ol.includes(q) - s.ol.includes(p) || Math.abs(p.x - s.hole) - Math.abs(q.x - s.hole))) {
         const lineman = s.ol.includes(b);
         const open = s.df.filter(p => !taken.has(p) && !p.deep).sort((p, q) => (lineman ? (q.role === 'rush') - (p.role === 'rush') : 0) || dist(p, b) - dist(q, b));
         b.mate = open[0] || null;
@@ -189,7 +211,7 @@
       qb: { x: 16.6, y: los - 8.6 }, rb: { x: 19, y: los - 7 }, wr: [], ol: [], df: [],
     };
     for (let i = 0; i < 7; i++) s.ol.push({ x: 18 + (i - 3) * 1.9, y: los - 1 });
-    for (let i = 0; i < 8; i++) s.df.push({ role: 'rush', x: 18 + (i - 3.5) * 1.9, y: los + 1, stun: 0 });
+    for (let i = 0; i < 8; i++) s.df.push({ role: 'rush', x: 18 + (i - 3.5) * 1.9, y: los + 1 });
     return s;
   }
   // How hard the kick has to be, from 0 to 1.
@@ -238,12 +260,21 @@
     s.phase = 'air';
     s.target = s.wr.reduce((a, b) => (dist(a, to) < dist(b, to) ? a : b));
   }
-  function juke(s, dir) {
-    if (s.phase !== 'run' || s.rush || s.juke || s.jukes <= 0) return false;
-    s.jukes--;
-    s.juke = { dir, t: 0.28 };
-    s.df.forEach(p => { if (dist(p, s.runner) < 3.5) p.stun = 0.7; });
-    return true;
+  // Whoever has the ball always runs forward. s.steer is the x he heads for; cutting hard costs forward speed.
+  function carry(s, top, ahead) {
+    const r = s.runner, dt = STEP, to = s.steer === null ? ahead : s.steer, cut = TUNE.cut;
+    const want = Math.max(-cut, Math.min(cut, (to - r.x) * 5)), ease = 32 * dt;
+    s.vx += Math.max(-ease, Math.min(ease, want - s.vx));
+    r.x += s.vx * dt;
+    r.y += Math.sqrt(top ** 2 - TUNE.cutCost * s.vx ** 2) * dt;
+    s.ball.x = r.x; s.ball.y = r.y;
+  }
+  // Tacklers chase with momentum, so a sharp cut can leave them behind.
+  function chase(p, r, top, speed) {
+    const lead = Math.min(1, dist(p, r) / 14) * top, tx = r.x - p.x, ty = Math.max(r.y, Math.min(Math.max(p.y, r.y + lead * 0.5), r.y + lead)) - p.y;
+    const d = Math.hypot(tx, ty) || 1, ax = tx / d * speed - p.vx, ay = ty / d * speed - p.vy, a = Math.hypot(ax, ay) || 1, m = Math.min(a, TUNE.turn * STEP);
+    p.vx += ax / a * m; p.vy += ay / a * m;
+    p.x += p.vx * STEP; p.y += p.vy * STEP;
   }
   function finish(s, type, y, extra) {
     s.phase = 'done';
@@ -251,13 +282,12 @@
   }
 
   // ---------- running plays ----------
-  // The back always runs forward. s.steer is the x he heads for; cutting hard costs forward speed.
   function stepRush(s) {
     const dt = STEP, T = TUNE, b = s.rb;
     s.t += dt;
     if (s.phase === 'live') {
       move(b, s.qb.x + Math.sign(b.x - s.qb.x) * 0.7, s.qb.y + 0.4, 6, dt);
-      if (s.t >= 0.35) { s.phase = 'run'; s.runner = b; s.ball = { x: b.x, y: b.y }; }
+      if (s.t >= s.rush.delay) { s.phase = 'run'; s.runner = b; s.ball = { x: b.x, y: b.y }; }
     }
     const blocked = new Set();
     for (const o of [...s.ol, ...s.wr]) {
@@ -274,18 +304,15 @@
         p.y += 0.5 * dt;
       } else if (s.t < p.read) {
         if (p.role === 'rush') move(p, p.x, s.los - 0.5, 2, dt);
+        else if (s.rush.fake) move(p, p.hx - s.rush.side * 3, p.y, 3, dt);      // they bite on the fake
+        else if (s.rush.base === 'draw') move(p, p.x, p.hy + 2.5, 2.5, dt);     // they drop back for a pass
       } else {
-        const lead = Math.min(1, dist(p, b) / 14) * T.backSpeed;
-        move(p, b.x, Math.max(b.y, Math.min(p.y, b.y + lead)), p.role === 'rush' ? T.chaseLine : T.chase, dt);
+        chase(p, b, T.backSpeed, p.role === 'rush' ? T.chaseLine : T.chase);
       }
     }
     if (s.phase !== 'run') return;
-    const to = s.steer === null ? (b.y < s.los + 1 ? s.hole : b.x) : s.steer;
-    const want = Math.max(-T.cut, Math.min(T.cut, (to - b.x) * 5)), ease = 32 * dt;
-    s.vx += Math.max(-ease, Math.min(ease, want - s.vx));
-    b.x += s.vx * dt;
-    b.y += Math.sqrt(T.backSpeed ** 2 - s.vx ** 2) * dt;
-    s.ball.x = b.x; s.ball.y = b.y;
+    const faking = s.rush.fake && s.t < s.rush.delay + 0.35;
+    carry(s, T.backSpeed, faking ? 18 - s.rush.side * 3 : b.y < s.los + 1 ? s.hole : b.x);
     if (b.y >= GOAL) finish(s, 'td', GOAL);
     else if (b.x <= 0 || b.x >= WIDTH) finish(s, 'run', b.y, { oob: true });
     else if (s.df.some(p => dist(p, b) < (blocked.has(p) ? 0.75 : 1))) finish(s, 'run', b.y);
@@ -310,10 +337,8 @@
 
     // Defenders
     for (const p of s.df) {
-      if (p.stun > 0) { p.stun -= dt; continue; }
       if (s.phase === 'run') {
-        const lead = Math.min(1, dist(p, s.runner) / 14);
-        move(p, s.runner.x, s.runner.y + lead * T.runSpeed, p.role === 'rush' ? 5 : T.pursuit, dt);
+        chase(p, s.runner, T.runSpeed, p.role === 'rush' ? 5 : T.pursuit);
       } else if (p.role === 'rush') {
         if (s.phase === 'air') continue;
         if (p.free || s.t > p.shed) move(p, s.qb.x, s.qb.y, p.free ? 4.1 : T.rushSpeed, dt);
@@ -349,14 +374,10 @@
       if (k >= 1) land(s);
     } else if (s.phase === 'run') {
       const r = s.runner;
-      let vx = 0;
-      if (s.juke) { vx = s.juke.dir * 13; s.juke.t -= dt; if (s.juke.t <= 0) s.juke = null; }
-      r.x += vx * dt;
-      r.y += T.runSpeed * dt;
-      s.ball.x = r.x; s.ball.y = r.y;
+      carry(s, T.runSpeed, r.x);
       if (r.y >= GOAL) finish(s, 'td', GOAL);
       else if (r.x <= 0 || r.x >= WIDTH) finish(s, 'run', r.y, { oob: true });
-      else if (s.df.some(p => p.stun <= 0 && dist(p, r) < 1)) finish(s, 'run', r.y);
+      else if (s.df.some(p => dist(p, r) < 1)) finish(s, 'run', r.y);
     }
   }
 
@@ -377,6 +398,6 @@
     if (w.y >= GOAL) finish(s, 'td', GOAL);
   }
 
-  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, restart, canLineUp, canSpike, outOfTime, newPlay, snap, throwTo, juke, step, dist };
+  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, restart, canLineUp, canSpike, outOfTime, newPlay, snap, throwTo, step, dist };
   if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -33,7 +33,7 @@ function record() {
   const s = store.get('stats') || { played: 0, wins: 0, streak: 0, best: 0, day: 0 };
   if (s.day === dayNo) return;
   const won = didWin(), kept = s.day === dayNo - 1 ? s.streak : 0;
-  s.streak = won ? kept + 1 : drive.over === 'tie' ? kept : 0;       // a tie keeps the streak but doesn't add to it
+  s.streak = won ? kept + 1 : 0;
   s.played++; s.wins += won; s.best = Math.max(s.best, s.streak); s.day = dayNo;
   store.set('stats', s);
 }
@@ -42,15 +42,16 @@ function record() {
 const ord = n => ['1st', '2nd', '3rd', '4th'][n - 1] || '4th';
 const clock = t => { t = Math.max(0, Math.ceil(t)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 const spot = y => y === 50 ? 'Midfield' : y < 50 ? 'Own ' + y : 'Opp ' + (100 - y);
+const score = () => drive.deficit ? 'Down ' + drive.deficit : 'Tied';
 function board() {
   const t = drive.clock - (play && play.phase !== 'done' ? play.t : 0);
-  $('score').textContent = 'Down ' + drive.deficit;
+  $('score').textContent = score();
   $('opp').textContent = 'vs ' + drive.opponent;
   $('clock').textContent = clock(t);
   $('clock').className = t <= 15 ? 'low' : '';
   $('tos').textContent = drive.timeouts + (drive.timeouts === 1 ? ' timeout' : ' timeouts');
   $('down').textContent = drive.over ? 'Final' : ord(drive.down) + ' & ' + (drive.first >= 100 ? 'Goal' : drive.first - drive.los);
-  $('spot').textContent = drive.over === 'td' ? 'Touchdown' : drive.over === 'fg' || drive.over === 'tie' ? 'Field goal' : spot(drive.los);
+  $('spot').textContent = drive.over === 'td' ? 'Touchdown' : drive.over === 'fg' ? 'Field goal' : spot(drive.los);
 }
 function call(text, sub, ms) {
   const c = $('call'); c.textContent = text || '';
@@ -71,12 +72,12 @@ function home() {
   lineup();
   const started = drive.plays.length > 0;
   show(`<h1>Daily Drive</h1>
-    <p>Down ${drive.deficit}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go. ${GOALS()} Everyone gets this same drive today, and you get one try.</p>
+    <p>${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go. ${GOALS()} Everyone gets this same drive today, and you get one try.</p>
     <div class="row"><button class="main" id="go">${drive.over ? "See today's result" : started ? 'Resume drive' : "Play today's drive"}</button><button id="prac">Practice</button></div>
     <p class="note">New here? Practice is unlimited and doesn't count.</p>`,
   { go: drive.over ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
 }
-const GOALS = () => drive.deficit < 3 ? 'A field goal or a touchdown wins it.' : drive.deficit === 3 ? 'A touchdown wins it, and a field goal ties it.' : 'Only a touchdown wins it.';
+const GOALS = () => drive.deficit < 3 ? 'A field goal or a touchdown wins it.' : 'Only a touchdown wins it.';
 function practice() { mode = 'practice'; drive = S.newDrive((Math.random() * 4294967296) >>> 0); next(); }
 // Keep our team visible above whatever menu is open.
 function frameTeam() { if (!play) cam = Math.min(drive.los, 96) - 9 - sheet.offsetHeight / (cv.clientWidth / BW) / PX; }
@@ -103,12 +104,18 @@ function art(id) {
 function next() {
   play = null; call(''); board();
   if (drive.over) return ending();
-  if (drive.running) return tempo();
+  if (drive.running && S.outOfTime(drive)) { S.restart(drive); save(); record(); A.play('horn'); return ending(); }
   lineup();
+  const T = S.TUNE, going = drive.running, off = S.canLineUp(drive) ? '' : 'disabled';
+  // Picking a play while the clock is going costs the time it takes to line up.
+  const choose = (fn, ...sound) => cue(() => { if (going) { S.restart(drive); save(); board(); } fn(); }, ...(going ? ['hurry'] : sound));
+  const stop = how => cue(() => { S.restart(drive, how); save(); next(); }, how);
   const ids = S.offers(drive);
-  show('<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}">${art(id)}${(S.RUNS[id] || S.PLAYS[id]).name}<small>${S.RUNS[id] ? 'Run' : S.PLAYS[id].kind + ' pass'}</small></button>`).join('') + '</div>' +
-    (S.canKick(drive) ? `<div class="row"><button class="main" id="kick">Kick a ${S.kickYards(drive)} yard field goal<small>${drive.deficit < 3 ? 'Make it and you win' : 'Make it and you tie'}</small></button></div>` : ''),
-    { ...Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => ready(id), 'pick', i)])), kick: cue(lineUpKick, 'pick', 2) });
+  show((going ? `<p class="clocknote">${off ? 'Not enough time to line up. Stop the clock.' : `Clock is running: next play costs ${T.runoff} sec`}</p>` : '') +
+    '<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}" ${off}>${art(id)}${(S.RUNS[id] || S.PLAYS[id]).name}<small>${S.RUNS[id] ? 'Run' : S.PLAYS[id].kind + ' pass'}</small></button>`).join('') + '</div>' +
+    (S.canKick(drive) ? `<div class="row"><button class="main" id="kick" ${off}>Kick a ${S.kickYards(drive)} yard field goal<small>Make it and you win</small></button></div>` : '') +
+    (going ? `<div class="row"><button id="to" ${drive.timeouts ? '' : 'disabled'}>Timeout<small>${drive.timeouts ? drive.timeouts + ' left' : 'None left'}</small></button><button id="sp" ${S.canSpike(drive) ? '' : 'disabled'}>Spike it<small>${T.spike} sec and a down</small></button></div>` : ''),
+    { ...Object.fromEntries(ids.map((id, i) => ['p' + i, choose(() => ready(id), 'pick', i)])), kick: choose(lineUpKick, 'pick', 2), to: stop('timeout'), sp: stop('spike') });
 }
 function ready(id) {
   choosing = null; play = S.newPlay(drive, id); aim = null;
@@ -124,36 +131,23 @@ function lineUpKick() {
   cam = Math.min(play.qb.y - 7, 119 - BH / PX);              // show the posts if they fit
   call('Tap to aim', play.yards + ' yard field goal');
 }
-function tempo() {
-  const T = S.TUNE, d = drive;
-  lineup();
-  show(`<h2>Clock is running</h2><div class="row">
-    <button class="main" id="to" ${d.timeouts ? '' : 'disabled'}>Timeout<small>${d.timeouts ? d.timeouts + ' left' : 'None left'}</small></button>
-    <button id="hu">Hurry up<small>Costs ${T.hurry} sec</small></button>
-    <button id="sp" ${d.down < 4 ? '' : 'disabled'}>Spike it<small>${T.spike} sec and a down</small></button></div>`,
-  Object.fromEntries([['to', 'timeout'], ['hu', 'hurry'], ['sp', 'spike']].map(([id, how]) => [id, cue(() => {
-    S.restart(d, how); save();
-    if (d.over) { record(); A.play('horn'); }
-    next();
-  }, how)])));
-}
 const ICON = { td: '🏈', first: '🟩', gain: '🟨', inc: '⬜', spike: '🕐', sack: '🟥', int: '❌', fg: '🎯', miss: '❌' };
 function shareText() {
   const n = drive.plays.length, yards = drive.los - drive.start;
   const kick = drive.plays[n - 1], line = drive.over === 'fg' ? `Won it with a ${kick.g} yard field goal, ${clock(drive.clock)} left`
-    : drive.over === 'tie' ? `Tied it with a ${kick.g} yard field goal` : drive.over === 'miss' ? `Missed a ${kick.g} yard field goal`
+    : drive.over === 'miss' ? `Missed a ${kick.g} yard field goal`
     : drive.over === 'td' ? `Touchdown in ${n} plays, ${clock(drive.clock)} left` : `Stopped after ${yards} yards`;
   return `Daily Drive #${dayNo}\n${line}\n${drive.plays.map(p => ICON[p.t]).join('')}`;
 }
 function ending() {
   play = null; lineup(); board(); call('');
-  const won = didWin(), tie = drive.over === 'tie', kick = drive.plays[drive.plays.length - 1];
-  A.play('tune', drive.plays, won || tie);
+  const won = didWin(), kick = drive.plays[drive.plays.length - 1];
+  A.play('tune', drive.plays, won);
   const daily = mode === 'daily';
   const why = { td: `You drove ${100 - drive.start} yards to beat ${drive.opponent} with ${clock(drive.clock)} left.`, int: 'Intercepted. They take a knee and it\'s over.', downs: 'Turnover on downs. You needed one more play.', clock: 'The clock ran out on you.',
-    fg: `Your ${kick.g} yard field goal beats ${drive.opponent} with ${clock(drive.clock)} left.`, tie: `Your ${kick.g} yard field goal ties ${drive.opponent}. ${daily ? 'You keep your streak, but it doesn\'t grow.' : 'A touchdown would have won it.'}`, miss: `Your ${kick.g} yard field goal missed, and that was your last chance.` }[drive.over];
+    fg: `Your ${kick.g} yard field goal beats ${drive.opponent} with ${clock(drive.clock)} left.`, tie: 'Your field goal tied the game.', miss: `Your ${kick.g} yard field goal missed, and that was your last chance.` }[drive.over];
   const s = store.get('stats');
-  show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : tie ? 'Tie game' : 'Drive over'}</h2><p>${why}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>` +
+  show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : 'Drive over'}</h2><p>${why}${won || drive.deficit ? '' : ` ${drive.opponent} wins it in overtime.`}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>` +
     (daily && s ? `<div class="row stats"><div><b>${s.played}</b>played</div><div><b>${Math.round(s.wins / s.played * 100)}%</b>won</div><div><b>${s.streak}</b>streak</div><div><b>${s.best}</b>best</div></div>` : '') +
     `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Home</button>'}</div>` +
     (daily ? '<p class="note">A new drive arrives at midnight.</p>' : ''),
@@ -298,7 +292,7 @@ function field() {
   const top = sy(112);
   if (top > 0) {
     rect('#101114', 0, top - 400, BW, 400);
-    const jump = drive && (didWin() || drive.over === 'tie');
+    const jump = drive && didWin();
     for (const [x, y, c, p] of crowd) rect(c, x, top - 6 - y - (jump && Math.sin(frame / 6 + p * 9) > 0 ? 2 : 0), 3, 3);
     rect('#16203a', 0, top - 4, BW, 4);
   }

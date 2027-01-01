@@ -18,6 +18,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-renderin
 #sheet:empty { display: none; }
 h1, h2 { font: 400 62px/.9 'Jersey 10', monospace; margin: 0 0 8px; } h2 { font-size: 38px; }
 #sheet p { margin: 0 0 14px; }
+#sheet .clocknote { margin: 0 0 10px; font-weight: 700; font-size: 15px; color: var(--gold); }
 #sheet .note { font-size: 14px; color: var(--soft); margin: 12px 0 0; }
 button { font: 700 17px/1.2 Chivo, sans-serif; color: var(--deep); background: var(--cream); border: 0; border-bottom: 4px solid #b9b9ae; min-height: 50px; padding: 10px 12px; cursor: pointer; touch-action: manipulation; }
 button:active { transform: translateY(2px); }

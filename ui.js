@@ -546,7 +546,7 @@ function draw() {
   const all = [
     ...s.ol.map((p, i) => [p, 'us', live, i, 'ol']), [s.qb, 'us', false, 0, 'qb'],
     ...(s.rb ? [[s.rb, 'us', live && !s.kick, 1, 'rb']] : []),
-    ...s.wr.map((p, i) => [p, 'us', live && (s.rush || p === s.runner || (s.phase !== 'run' && !!p.path[p.leg])), i, 'wr']),
+    ...s.wr.map((p, i) => [p, 'us', live && (s.rush || p === s.runner || (s.phase !== 'run' && !!p.path[p.leg]) || (s.phase === 'air' && p === s.target)), i, 'wr']),
     ...s.df.map((p, i) => [p, 'them', live, i, p.role === 'rush' ? 'rush' : 'df']),
   ].sort((a, b) => b[0].y - a[0].y);
   for (const a of all) man(...a);

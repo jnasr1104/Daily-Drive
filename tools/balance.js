@@ -3,7 +3,7 @@
 // Example: node tools/balance.js decent 400 '{"cbSpeed":6.6}'
 const S = require('../sim.js');
 const [only, count, tweaks] = process.argv.slice(2);
-const { steer, juke, clock = 0, ...tune } = JSON.parse(tweaks || '{}');
+const { steer, juke, gap = 7, clock = 0, ...tune } = JSON.parse(tweaks || '{}');
 Object.assign(S.TUNE, tune);
 
 // skill: throw error in yards, and how much separation the bot waits for.
@@ -74,7 +74,12 @@ function drive(seed, bot, log) {
     if (s.result.type === 'td') { const k = s.look + (100 - d.los > 30 ? ' long' : ' short'); log.tds[k] = (log.tds[k] || 0) + 1; }
     if (caught !== null && s.phase === 'done' && ['run', 'td'].includes(s.result.type)) { log.yac.n++; log.yac.y += s.result.y - caught; if (s.result.y - caught > 12) log.yac.big++; }
     S.applyPlay(d, s.result);
-    if (d.running && !d.over) S.restart(d, d.timeouts ? 'timeout' : d.clock <= S.TUNE.runoff && S.canSpike(d) ? 'spike' : 'run');
+    // gap: seconds a person takes to pick a play and snap it
+    if (d.running && !d.over) {
+      S.tick(d, 1.5);                                         // the result shows before you can act
+      if (d.clock < 35) S.stopClock(d, d.timeouts ? 'timeout' : d.clock < gap + 5 && d.down < 3 ? 'spike' : '');
+      S.tick(d, gap - 1.5);
+    }
   }
   const w = d.deficit <= 2 ? 'kickDays' : 'tdDays';
   log[w] = log[w] || [0, 0]; log[w][1]++; if (d.over === 'td' || d.over === 'fg') log[w][0]++;

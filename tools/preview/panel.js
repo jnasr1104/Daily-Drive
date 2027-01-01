@@ -10,7 +10,7 @@
   };
 
   let feed;
-  try { feed = await (await fetch('changes.json')).json(); } catch { return; }   // the game still works without the panel
+  try { feed = await (await fetch('changes.json', { cache: 'no-cache' })).json(); } catch { return; }   // the game still works without the panel
   if (!feed.length) return;
 
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(feed.map(c => c.sha))); } catch { /* nothing to remember */ } };

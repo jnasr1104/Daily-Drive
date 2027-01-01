@@ -80,7 +80,7 @@ function showMenuButton() {
   $('menu').hidden = !resting || (drive.running && !drive.over) || $('game').classList.contains('menu');
 }
 function home() {
-  dress();
+  dress(); viewEnd = false;
   setMenu(true); aim = null;
   mode = 'daily'; loadDaily(); play = null; choosing = null; call(''); board();
   lineup();
@@ -91,25 +91,28 @@ function home() {
   show(`<p>${done || `<b>Today: ${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go.</b> ${GOALS()} Everyone gets the same drive, and you get one try.`}</p>${pay}
     <button class="main wide" id="go">${o ? "View today's results" : started ? "Resume today's drive" : "Start today's Daily Drive"}</button>
     <button class="wide" id="prac">Unlimited practice<small>New drive every time. Each win pays ${R.PAY.practice} coins.</small></button>
-    <div class="row"><button id="kits">Uniforms<small>${coins(wallet.coins)}</small></button><button id="goals">Goals<small>${R.doneCount(wallet)} of ${R.GOALS.length} done</small></button></div>`,
-  { kits: () => uniforms(), goals, go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
+    <div class="row"><button id="shop">Shop<small>${coins(wallet.coins)}</small></button><button id="goals">Goals<small>${R.doneCount(wallet)} of ${R.GOALS.length} done</small></button></div>`,
+  { shop: () => shop('kit'), goals, go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
 }
 const coins = n => n === 1 ? '1 coin' : n.toLocaleString() + ' coins';
-// Tapping a uniform you don't own shows it on the field first. Nothing is spent until you confirm.
-function uniforms(pick) {
-  const old = sheet.querySelector('.kits'), at = old ? old.scrollTop : 0;
-  play = null; setMenu(true); dress(pick);
-  show(`<div class="top"><h2>Uniforms</h2><b>${coins(wallet.coins)}</b></div><div class="kits">` + R.KITS.map(k => {
-    const own = wallet.owned.includes(k.id), on = pick ? pick === k : wallet.kit === k.id, short = k.price - wallet.coins;
-    return `<button id="kit-${k.id}" class="${on ? 'on' : ''}" ${!own && short > 0 ? 'disabled' : ''}><img src="${portrait(k)}" alt="">${k.name}<small>${wallet.kit === k.id ? 'Wearing' : own ? 'Wear' : coins(k.price)}</small></button>`;
+// Tapping something you don't own shows it on the field first. Nothing is spent until you confirm.
+const TABS = { kit: ['Uniforms', 'uniform', k => portrait(k)], field: ['Fields', 'field', f => swatch(f)] };
+function shop(kind, pick) {
+  const old = sheet.querySelector('.items'), at = old && old.dataset.kind === kind ? old.scrollTop : 0;
+  play = null; setMenu(true); dress({ [kind]: pick }); viewEnd = kind === 'field';
+  const [, word, picture] = TABS[kind], items = R.SHOP[kind];
+  show(`<div class="top"><h2>Shop</h2><b>${coins(wallet.coins)}</b></div><div class="row tabs">` +
+    Object.keys(TABS).map(k => `<button id="tab-${k}" aria-pressed="${k === kind}">${TABS[k][0]}</button>`).join('') + `</div><div class="items" data-kind="${kind}">` + items.map(i => {
+    const own = R.owns(wallet, i), using = wallet[kind] === i.id, on = pick ? pick === i : using;
+    return `<button id="item-${i.id}" class="${on ? 'on' : ''}" ${!own && i.price > wallet.coins ? 'disabled' : ''}><img src="${picture(i)}" alt="">${i.name}<small>${using ? 'Using' : own ? 'Use' : coins(i.price)}</small></button>`;
   }).join('') + '</div>' + (pick
-    ? `<p class="confirm"><b>Buy ${pick.name} for ${coins(pick.price)}?</b> You'll have ${coins(wallet.coins - pick.price)} left.</p><div class="row"><button id="cancel">Cancel</button><button class="main" id="buy">Buy uniform</button></div>`
+    ? `<p class="confirm"><b>Buy the ${pick.name} ${word} for ${coins(pick.price)}?</b> You'll have ${coins(wallet.coins - pick.price)} left.</p><div class="row"><button id="cancel">Cancel</button><button class="main" id="buy">Buy ${word}</button></div>`
     : '<button class="wide" id="back">Back</button>'),
-  { back: home, cancel: () => uniforms(), buy: cue(() => wear(pick), 'unlock'),
-    ...Object.fromEntries(R.KITS.map(k => ['kit-' + k.id, () => wallet.owned.includes(k.id) ? wear(k) : uniforms(k)])) });
-  sheet.querySelector('.kits').scrollTop = at;
+  { back: home, cancel: () => shop(kind), buy: cue(() => use(kind, pick), 'unlock'), ...Object.fromEntries(Object.keys(TABS).map(k => ['tab-' + k, () => shop(k)])),
+    ...Object.fromEntries(items.map(i => ['item-' + i.id, () => R.owns(wallet, i) ? use(kind, i) : shop(kind, i)])) });
+  sheet.querySelector('.items').scrollTop = at;
 }
-function wear(k) { if (R.buy(wallet, k.id)) store.set('rewards', wallet); uniforms(); }
+function use(kind, item) { if (R.buy(wallet, kind, item.id)) store.set('rewards', wallet); shop(kind); }
 function goals() {
   const s = store.get('stats');
   show(`<div class="top"><h2>Goals</h2><b>${R.doneCount(wallet)} of ${R.GOALS.length}</b></div><p class="note">Only Daily Drives count toward goals.</p><ul class="goals">` + R.GOALS.map(x => {
@@ -119,18 +122,19 @@ function goals() {
     return `<li class="${done ? 'done' : ''}"><span><b>${x.name}</b>${x.how}${n}</span><em>${done ? 'Done' : '+' + x.pay}</em></li>`;
   }).join('') + '</ul><button class="wide" id="back">Back</button>', { back: home });
 }
-// What this drive paid, and how close the next uniform is.
+// What this drive paid, and how close the next thing in the shop is.
 function earned() {
   const lines = drive.paid;
   if (!lines || !lines.length) return '';
-  const next = R.KITS.find(k => !wallet.owned.includes(k.id));
+  const next = Object.keys(TABS).flatMap(kind => R.SHOP[kind].filter(i => !R.owns(wallet, i)).map(i => ({ ...i, name: `${i.name} ${TABS[kind][1]}` }))).sort((a, b) => a.price - b.price)[0];
   return `<div class="earned"><b>+${coins(lines.reduce((n, l) => n + l[1], 0))}</b><span>${lines.map(l => `${l[0]} +${l[1]}`).join(', ')}</span>` +
-    (next ? `<span>${next.price > wallet.coins ? `${coins(next.price - wallet.coins)} to go for the ${next.name} uniform` : `You can afford the ${next.name} uniform`}</span>` : '') + '</div>';
+    (next ? `<span>${next.price > wallet.coins ? `${coins(next.price - wallet.coins)} to go for the ${next.name}` : `You can afford the ${next.name}`}</span>` : '') + '</div>';
 }
 const GOALS = () => drive.deficit < 3 ? 'A field goal or a touchdown wins it.' : 'Only a touchdown wins it.';
 function practice() { mode = 'practice'; drive = S.newDrive((Math.random() * 4294967296) >>> 0); next(); }
 // Keep our team visible above whatever menu is open.
-function frameTeam() { if (!play) cam = Math.min(drive.los, 96) - 9 - sheet.offsetHeight / (cv.clientWidth / BW) / PX; }
+let viewEnd = false;                                         // the shop's fields tab looks at the end zone instead
+function frameTeam() { if (!play) cam = (viewEnd ? 105 : Math.min(drive.los, 96)) - 9 - sheet.offsetHeight / (cv.clientWidth / BW) / PX; }
 function lineup() { choosing = S.newPlay(drive, 'verts'); }
 
 function art(id) {
@@ -216,9 +220,9 @@ function ending() {
   show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : 'Drive over'}</h2><p>${why}${won || drive.deficit ? '' : ` ${drive.opponent} wins it in overtime.`}</p>${playList()}<pre id="text" hidden></pre>${earned()}` +
     (daily && s ? `<div class="row stats"><div><b>${s.played}</b>played</div><div><b>${Math.round(s.wins / s.played * 100)}%</b>won</div><div><b>${s.streak}</b>streak</div><div><b>${s.best}</b>best</div></div>` : '') +
     `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Main menu</button>'}</div>` +
-    '<div class="row"><button id="kits">Uniforms</button><button id="goals">Goals</button></div>' +
+    '<div class="row"><button id="shop">Shop</button><button id="goals">Goals</button></div>' +
     (daily ? '<p class="note">A new drive arrives at midnight.</p>' : ''),
-  { kits: () => { home(); uniforms(); }, goals: () => { home(); goals(); }, prac: cue(practice, 'start'), hm: home, share: cue(async () => {
+  { shop: () => { home(); shop('kit'); }, goals: () => { home(); goals(); }, prac: cue(practice, 'start'), hm: home, share: cue(async () => {
     try { await navigator.clipboard.writeText(shareText()); $('share').textContent = 'Copied'; }
     catch { $('text').textContent = shareText(); $('text').hidden = false; $('text').scrollIntoView({ block: 'nearest' }); $('share').textContent = 'Copy it above'; }
   }, 'copy') });
@@ -386,8 +390,19 @@ function paint(kit, { front = false, big = 0, skin = SKIN[1], number = 12, frame
 const THEM = { H: '#16203a', S: '#ffffff', J: '#2257c9', W: '#ffffff', P: '#d8d3e6' };
 const portrait = kit => paint(kit, { front: true }).toDataURL();
 let kit, sprites = {}, stands = [];
-function dress(k) {
-  k = k || R.KITS.find(k => k.id === wallet.kit) || R.KITS[0];
+// A small picture of a field for the shop.
+function swatch(f) {
+  const c = canvas(44, 30), q = c.getContext('2d'), r = (col, x, y, w, h) => { q.fillStyle = col; q.fillRect(x, y, w, h); }, line = f.line || '#f7f7f2';
+  for (let x = 0; x < 11; x++) for (let y = 0; y < 3; y++) r(f.end[(x + y) & 1], x * 4, y * 4, 4, 4);
+  for (let y = 0; y < 3; y++) { r(f.turf[y & 1], 0, 13 + y * 6, 44, 6); r(line, 0, 18 + y * 6, 44, 1); r(line, 14, 15 + y * 6, 2, 1); r(line, 28, 15 + y * 6, 2, 1); }
+  r(line, 0, 12, 44, 1);
+  return c.toDataURL();
+}
+// Puts on your uniform and field, or the ones you're trying in the shop.
+let ground;
+function dress(trying = {}) {
+  ground = trying.field || R.FIELDS.find(f => f.id === wallet.field) || R.FIELDS[0];
+  const k = trying.kit || R.KITS.find(k => k.id === wallet.kit) || R.KITS[0];
   if (k === kit) return;
   kit = k; sprites = {}; warmed = 0; stands = [0, 1].map(seats);
 }
@@ -429,23 +444,24 @@ function seats(cheering) {
 }
 dress();
 const FONT = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7] };
-function num(n, x, y) {
-  [...String(n)].forEach((c, k) => FONT[c].forEach((bits, r) => { for (let b = 0; b < 3; b++) if (bits & (4 >> b)) rect('rgba(255,255,255,.55)', x + k * 8 + b * 2, y + r * 2, 2, 2); }));
+function num(n, x, y, c0) {
+  [...String(n)].forEach((c, k) => FONT[c].forEach((bits, r) => { for (let b = 0; b < 3; b++) if (bits & (4 >> b)) rect(c0, x + k * 8 + b * 2, y + r * 2, 2, 2); }));
 }
 
 function field() {
-  rect('#2a6d35', 0, 0, BW, BH);
+  const { turf, end, own } = ground, line = ground.line || '#f7f7f2';
+  rect(tint(turf[0], -0.12), 0, 0, BW, BH);
   const L = sx(0), W = S.WIDTH * PX;
-  for (let y = -15; y < 100; y += 5) rect((y / 5) & 1 ? '#348541' : '#2f7a3b', L, sy(y + 5), W, 25);
-  for (let y = 0; y <= 100; y += 5) rect('rgba(255,255,255,.5)', L, sy(y), W, 1);
-  for (let y = 1; y < 100; y++) if (y % 5) { rect('rgba(255,255,255,.4)', sx(12), sy(y), 2, 1); rect('rgba(255,255,255,.4)', sx(24), sy(y), 2, 1); }
-  for (let y = 10; y < 100; y += 10) { const n = y > 50 ? 100 - y : y; num(n, sx(1.2), sy(y) - 5); num(n, sx(32), sy(y) - 5); }
-  for (const [y, c, c2] of [[100, '#e02d27', '#c92520'], [-10, '#2257c9', '#1b48ab']]) {
+  for (let y = -15; y < 100; y += 5) rect((y / 5) & 1 ? turf[1] : turf[0], L, sy(y + 5), W, 25);
+  for (let y = 0; y <= 100; y += 5) rect(line + '80', L, sy(y), W, 1);
+  for (let y = 1; y < 100; y++) if (y % 5) { rect(line + '66', sx(12), sy(y), 2, 1); rect(line + '66', sx(24), sy(y), 2, 1); }
+  for (let y = 10; y < 100; y += 10) { const n = y > 50 ? 100 - y : y; num(n, sx(1.2), sy(y) - 5, line + '8c'); num(n, sx(32), sy(y) - 5, line + '8c'); }
+  for (const [y, c, c2] of [[100, ...end], [-10, ...own]]) {
     rect(c, L, sy(y + 10), W, 50);
     for (let a = 0; a < 18; a++) for (let b = 0; b < 5; b++) if ((a + b) & 1) rect(c2, L + a * 10, sy(y + 10) + b * 10, 10, 10);
   }
-  rect('#f7f7f2', L - 2, sy(110), 2, 600); rect('#f7f7f2', L + W, sy(110), 2, 600);
-  rect('#f7f7f2', L, sy(100) - 1, W, 2); rect('#f7f7f2', L - 2, sy(110) - 2, W + 4, 2);
+  rect(line, L - 2, sy(110), 2, 600); rect(line, L + W, sy(110), 2, 600);
+  rect(line, L, sy(100) - 1, W, 2); rect(line, L - 2, sy(110) - 2, W + 4, 2);
   const top = sy(112);
   if (top > 0) {
     rect('#101114', 0, top - 400, BW, 400);

@@ -1,4 +1,4 @@
-// Daily Drive: coins, goals and uniforms. Rewards only change how the team looks, never how it plays,
+// Daily Drive: coins, goals, uniforms and fields. Rewards only change how the game looks, never how it plays,
 // so everyone still gets the same daily drive.
 (root => {
   const PAY = { play: 20, win: 50, streakDay: 10, streakMax: 100, practice: 10 };
@@ -18,6 +18,24 @@
     { id: 'fire', name: 'Wildfire', price: 1200, H: '#ffd23f', S: '#e02d27', J: '#ff5a1f', W: '#ffd23f', P: '#8f1b16' },
     { id: 'gold', name: 'Solid Gold', price: 2000, H: '#ffd23f', S: '#fff3b8', J: '#e8b21e', W: '#fff3b8', P: '#ffd23f' },
   ];
+
+  // Field colors. turf: the two mowing stripes. end: the end zone you attack, and its checks. own: the one behind you.
+  const FIELDS = [
+    { id: 'f-grass', name: 'Grass', price: 0, turf: ['#2f7a3b', '#348541'], end: ['#e02d27', '#c92520'], own: ['#2257c9', '#1b48ab'] },
+    { id: 'f-night', name: 'Night Game', price: 100, turf: ['#1c4a2b', '#215634'], end: ['#15161a', '#26282e'], own: ['#8a6d12', '#9d7d18'] },
+    { id: 'f-autumn', name: 'Autumn', price: 200, turf: ['#6b5f28', '#766a30'], end: ['#d9641e', '#c25516'], own: ['#5a3217', '#6b3d1e'] },
+    { id: 'f-sea', name: 'Deep Sea', price: 300, turf: ['#14656f', '#19727d'], end: ['#12324a', '#173d5a'], own: ['#e8604c', '#d4523f'] },
+    { id: 'f-desert', name: 'Desert', price: 400, turf: ['#96713c', '#a27c46'], end: ['#9c3f24', '#8a351d'], own: ['#2f6d6a', '#295f5d'] },
+    { id: 'f-grape', name: 'Grape', price: 500, turf: ['#4d3a78', '#584389'], end: ['#d85aa6', '#c64c95'], own: ['#2b1f4a', '#36285b'] },
+    { id: 'f-black', name: 'Blackout', price: 700, turf: ['#2b2e34', '#33373e'], end: ['#e02d27', '#c92520'], own: ['#5a606a', '#4e545d'] },
+    { id: 'f-winter', name: 'Winter', price: 900, turf: ['#6788a0', '#7293ab'], end: ['#1d3f7a', '#254b8d'], own: ['#b8323a', '#a42a32'] },
+    { id: 'f-gum', name: 'Cotton Candy', price: 1200, turf: ['#b0578c', '#bb6397'], end: ['#3f9fc4', '#3690b4'], own: ['#7a2f5c', '#89386a'] },
+    { id: 'f-arcade', name: 'Arcade', price: 1500, turf: ['#15152b', '#1c1c38'], end: ['#ff2e93', '#15152b'], own: ['#1fb5cc', '#15152b'], line: '#5ef0ff' },
+    { id: 'f-lava', name: 'Lava', price: 2000, turf: ['#4a1a14', '#561f17'], end: ['#ff7a1a', '#e5620c'], own: ['#1b1210', '#2a1a16'], line: '#ffc08a' },
+    { id: 'f-gold', name: 'Gold Rush', price: 3000, turf: ['#85661a', '#927120'], end: ['#ecb92a', '#d9a71c'], own: ['#15161a', '#26282e'], line: '#fff3b8' },
+  ];
+  const SHOP = { kit: KITS, field: FIELDS };
+  const owns = (r, item) => !item.price || r.owned.includes(item.id);
 
   // Goals pay out once each, and only Daily Drives count.
   // c.d is the finished drive, c.f its best moments, c.s the daily stats, c.t running totals.
@@ -59,7 +77,7 @@
   const progress = (g, r, stats) => g.of ? Math.min(g.of, (g.now || g.count)(context(r, stats))) : null;
   const doneCount = r => GOALS.filter(g => r.goals.includes(g.id)).length;
 
-  const fresh = r => ({ coins: 0, goals: [], owned: ['classic'], kit: 'classic', ...r, totals: { yards: 0, firsts: 0, runTds: 0, kicks: 0, ...(r && r.totals) } });
+  const fresh = r => ({ coins: 0, goals: [], owned: ['classic'], kit: 'classic', field: 'f-grass', ...r, totals: { yards: 0, firsts: 0, runTds: 0, kicks: 0, ...(r && r.totals) } });
   const streakBonus = n => n > 1 ? Math.min(PAY.streakMax, n * PAY.streakDay) : 0;
 
   // Pays for a finished drive, once. Returns what was earned, as [label, coins] lines.
@@ -79,13 +97,14 @@
     r.coins += lines.reduce((n, l) => n + l[1], 0);
     return d.paid = lines;
   }
-  function buy(r, id) {
-    const k = KITS.find(k => k.id === id);
-    if (!k) return false;
-    if (!r.owned.includes(id)) { if (r.coins < k.price) return false; r.coins -= k.price; r.owned.push(id); }
-    r.kit = id;
+  // Buys it if needed, then puts it on. kind is 'kit' or 'field'.
+  function buy(r, kind, id) {
+    const item = SHOP[kind].find(i => i.id === id);
+    if (!item) return false;
+    if (!owns(r, item)) { if (r.coins < item.price) return false; r.coins -= item.price; r.owned.push(id); }
+    r[kind] = id;
     return true;
   }
-  const api = { PAY, KITS, GOALS, progress, doneCount, fresh, settle, buy, streakBonus };
+  const api = { PAY, KITS, FIELDS, SHOP, owns, GOALS, progress, doneCount, fresh, settle, buy, streakBonus };
   if (typeof module !== 'undefined') module.exports = api; else root.Rewards = api;
 })(typeof window !== 'undefined' ? window : globalThis);

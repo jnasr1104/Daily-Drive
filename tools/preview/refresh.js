@@ -3,6 +3,7 @@
 {
   const mine = new URL(document.currentScript.src).searchParams.get('v');
   const sheet = document.getElementById('sheet');
+  const broken = !sheet.innerHTML;               // opened mid-update with a mix of old and new files, so the game never started
   const button = document.createElement('button');
   button.id = 'newversion'; button.type = 'button'; button.hidden = true;
   button.textContent = 'New version ready. Tap to load it';
@@ -19,15 +20,16 @@
   let latest = mine, offered = false;
   const show = () => {
     if (latest === mine) return;
-    if (!offered && document.getElementById('go')) { offered = tried(latest); if (!offered) return location.reload(); }
-    button.hidden = !sheet.innerHTML;            // an empty sheet means a play is running
+    if (!offered && (broken || document.getElementById('go'))) { offered = tried(latest); if (!offered) return location.reload(); }
+    button.hidden = !sheet.innerHTML && !broken;            // an empty sheet means a play is running
   };
   const check = async () => {
     if (document.hidden) return;
     try { latest = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version || mine; } catch { /* offline: try again later */ }
     show();
   };
-  setInterval(check, 60000);
+  setInterval(check, broken ? 5000 : 60000);
+  if (broken) check();
   document.addEventListener('visibilitychange', check);
   const watcher = new MutationObserver(show); watcher.observe(sheet, { childList: true });
 }

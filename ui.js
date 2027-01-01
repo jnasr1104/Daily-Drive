@@ -1,6 +1,6 @@
 // Daily Drive: screen, controls and saving. The rules live in sim.js.
 {
-const S = window.Sim, A = window.Sound, $ = id => document.getElementById(id);
+const S = window.Sim, A = window.Sound, R = window.Rewards, $ = id => document.getElementById(id);
 const cv = $('field'), g = cv.getContext('2d'), sheet = $('sheet');
 const PX = 5, MARGIN = 10, BW = S.WIDTH * PX + MARGIN * 2;   // low-res pixel buffer
 const AIM_SLOW = 0.35, AIM_GAIN = 46;                         // slow motion while aiming; yards per 200px pull
@@ -14,6 +14,7 @@ const now = new Date();
 const key = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
 const dayNo = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2027, 0, 1)) / 864e5) + 1;
 
+const wallet = R.fresh(store.get('rewards'));
 let drive, mode = 'daily', play = null, aim = null, cam = 0, last = 0, acc = 0, callTimer = 0, frame = 0, choosing = null;
 
 function loadDaily() {
@@ -29,7 +30,11 @@ function loadDaily() {
 const didWin = () => drive.over === 'td' || drive.over === 'fg';
 const save = () => { if (mode === 'daily') store.set('drive', { key, drive }); };
 function record() {
-  if (mode !== 'daily') return;
+  if (mode === 'daily') recordDaily();
+  R.settle(wallet, drive, mode === 'daily', store.get('stats'));
+  store.set('rewards', wallet); save();
+}
+function recordDaily() {
   const s = store.get('stats') || { played: 0, wins: 0, streak: 0, best: 0, day: 0 };
   if (s.day === dayNo) return;
   const won = didWin(), kept = s.day === dayNo - 1 ? s.streak : 0;
@@ -79,10 +84,40 @@ function home() {
   lineup();
   const started = drive.plays.length > 0;
   const o = drive.over, done = o && (didWin() ? 'You won today. Come back tomorrow for a new drive.' : 'You came up short today. Come back tomorrow for a new drive.');
-  show(`<p>${done || `<b>Today: ${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go.</b> ${GOALS()} Everyone gets the same drive, and you get one try.`}</p>
+  const s = store.get('stats'), streak = s && s.day >= dayNo - 1 ? s.streak : 0;
+  const pay = o ? '' : `<p class="clocknote">${streak ? `${streak} day streak. ` : ''}Win for ${R.PAY.win + R.streakBonus(streak + 1)} coins</p>`;
+  show(`<p>${done || `<b>Today: ${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go.</b> ${GOALS()} Everyone gets the same drive, and you get one try.`}</p>${pay}
     <button class="main wide" id="go">${o ? "View today's results" : started ? "Resume today's drive" : "Start today's Daily Drive"}</button>
-    <button class="wide" id="prac">Unlimited practice<small>New drive every time. Doesn't count.</small></button>`,
-  { go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
+    <button class="wide" id="prac">Unlimited practice<small>New drive every time. Each win pays ${R.PAY.practice} coins.</small></button>
+    <div class="row"><button id="kits">Uniforms<small>${coins(wallet.coins)}</small></button><button id="goals">Goals<small>${wallet.goals.length} of ${R.GOALS.length} done</small></button></div>`,
+  { kits: uniforms, goals, go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
+}
+const coins = n => n === 1 ? '1 coin' : n.toLocaleString() + ' coins';
+function uniforms() {
+  play = null; setMenu(true);
+  show(`<div class="top"><h2>Uniforms</h2><b>${coins(wallet.coins)}</b></div><div class="kits">` + R.KITS.map(k => {
+    const own = wallet.owned.includes(k.id), on = wallet.kit === k.id, short = k.price - wallet.coins;
+    return `<button id="kit-${k.id}" class="${on ? 'on' : ''}" ${!own && short > 0 ? 'disabled' : ''}><img src="${paint(k)[0].toDataURL()}" alt="">${k.name}<small>${on ? 'Wearing' : own ? 'Wear' : coins(k.price)}</small></button>`;
+  }).join('') + '</div><button class="wide" id="back">Back</button>',
+  { back: home, ...Object.fromEntries(R.KITS.map(k => ['kit-' + k.id, cue(() => {
+    if (!R.buy(wallet, k.id)) return;
+    store.set('rewards', wallet); dress(); const at = sheet.querySelector('.kits').scrollTop; uniforms(); sheet.querySelector('.kits').scrollTop = at;
+  }, wallet.owned.includes(k.id) ? 'tap' : 'unlock')])) });
+}
+function goals() {
+  show(`<div class="top"><h2>Goals</h2><b>${wallet.goals.length} of ${R.GOALS.length}</b></div><ul class="goals">` + R.GOALS.map(x => {
+    const done = wallet.goals.includes(x.id);
+    const n = x.id === 'prac' && !done ? ` (${wallet.practiceWins} so far)` : '';
+    return `<li class="${done ? 'done' : ''}"><span><b>${x.name}</b>${x.how}${n}</span><em>${done ? 'Done' : '+' + x.pay}</em></li>`;
+  }).join('') + '</ul><button class="wide" id="back">Back</button>', { back: home });
+}
+// What this drive paid, and how close the next uniform is.
+function earned() {
+  const lines = drive.paid;
+  if (!lines || !lines.length) return '';
+  const next = R.KITS.find(k => !wallet.owned.includes(k.id));
+  return `<div class="earned"><b>+${coins(lines.reduce((n, l) => n + l[1], 0))}</b><span>${lines.map(l => `${l[0]} +${l[1]}`).join(', ')}</span>` +
+    (next ? `<span>${next.price > wallet.coins ? `${coins(next.price - wallet.coins)} to go for the ${next.name} uniform` : `You can afford the ${next.name} uniform`}</span>` : '') + '</div>';
 }
 const GOALS = () => drive.deficit < 3 ? 'A field goal or a touchdown wins it.' : 'Only a touchdown wins it.';
 function practice() { mode = 'practice'; drive = S.newDrive((Math.random() * 4294967296) >>> 0); next(); }
@@ -156,17 +191,24 @@ function ending() {
   const why = { td: `You drove ${100 - drive.start} yards to beat ${drive.opponent} with ${clock(drive.clock)} left.`, int: 'Intercepted. They take a knee and it\'s over.', downs: 'Turnover on downs. You needed one more play.', clock: 'The clock ran out on you.',
     fg: `Your ${kick.g} yard field goal beats ${drive.opponent} with ${clock(drive.clock)} left.`, tie: 'Your field goal tied the game.', miss: `Your ${kick.g} yard field goal missed, and that was your last chance.` }[drive.over];
   const s = store.get('stats');
-  show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : 'Drive over'}</h2><p>${why}${won || drive.deficit ? '' : ` ${drive.opponent} wins it in overtime.`}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>` +
+  show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : 'Drive over'}</h2><p>${why}${won || drive.deficit ? '' : ` ${drive.opponent} wins it in overtime.`}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>${earned()}` +
     (daily && s ? `<div class="row stats"><div><b>${s.played}</b>played</div><div><b>${Math.round(s.wins / s.played * 100)}%</b>won</div><div><b>${s.streak}</b>streak</div><div><b>${s.best}</b>best</div></div>` : '') +
     `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Main menu</button>'}</div>` +
+    '<div class="row"><button id="kits">Uniforms</button><button id="goals">Goals</button></div>' +
     (daily ? '<p class="note">A new drive arrives at midnight.</p>' : ''),
-  { prac: cue(practice, 'start'), hm: home, share: cue(async () => {
+  { kits: () => { home(); uniforms(); }, goals: () => { home(); goals(); }, prac: cue(practice, 'start'), hm: home, share: cue(async () => {
     try { await navigator.clipboard.writeText(shareText()); $('share').textContent = 'Copied'; }
     catch { sheet.querySelector('pre').textContent = shareText(); $('share').textContent = 'Copy it above'; }
   }, 'copy') });
 }
 function playOver() {
   const r = play.result, from = drive.los, y = Math.round(r.y - from);
+  // Remember the drive's best moments for the goals.
+  const b = drive.best = drive.best || { long: 0, yac: 0, kick: 0 }, ran = r.type === 'run' || r.type === 'td';
+  if (ran) b.long = Math.max(b.long, y);
+  if (ran && play.caught !== undefined) b.yac = Math.max(b.yac, Math.round(r.y - play.caught));
+  if (r.type === 'td' && play.rush) b.runTd = true;
+  if (r.type === 'fg') b.kick = S.kickYards(drive);
   S.applyPlay(drive, r); save(); if (drive.over) record();
   if (!play.kick) store.set(play.rush ? 'taughtRun' : 'taught', 1);
   aim = null; board();
@@ -266,17 +308,16 @@ const rect = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
 
 const BODY = ['..HHSHH..', '.HHHSHHH.', '.HHHSHHH.', '..HHHHH..', '.JJJJJJJ.', 'KJJWWWJJK', 'KJJJWJJJK', '..JJJJJ..', '..PPPPP..'];
 const LEGS = [['..PP.PP..', '..PP.PP..', '..BB.BB..'], ['..PP.PP..', '.PP..BB..', '.BB......'], ['..PP.PP..', '..BB..PP.', '......BB.']];
-const KIT = {
-  us: { H: '#e02d27', S: '#f7f7f2', J: '#f7f7f2', W: '#e02d27', K: '#a86a45', P: '#e02d27', B: '#101114' },
-  them: { H: '#16203a', S: '#ffffff', J: '#2257c9', W: '#ffffff', K: '#7c4a30', P: '#d8d3e6', B: '#101114' },
-};
-const sprites = {};
-for (const team in KIT) sprites[team] = LEGS.map(l => {
-  const c = document.createElement('canvas'); c.width = 9; c.height = 12;
+const THEM = { H: '#16203a', S: '#ffffff', J: '#2257c9', W: '#ffffff', K: '#7c4a30', P: '#d8d3e6' };
+const paint = kit => LEGS.map(l => {
+  const c = document.createElement('canvas'), col = { K: '#a86a45', B: '#101114', ...kit }; c.width = 9; c.height = 12;
   const q = c.getContext('2d');
-  [...BODY, ...l].forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { q.fillStyle = KIT[team][ch]; q.fillRect(x, y, 1, 1); } }));
+  [...BODY, ...l].forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { q.fillStyle = col[ch]; q.fillRect(x, y, 1, 1); } }));
   return c;
 });
+const sprites = { them: paint(THEM) };
+function dress() { sprites.us = paint(R.KITS.find(k => k.id === wallet.kit) || R.KITS[0]); }
+dress();
 const FONT = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7] };
 function num(n, x, y) {
   [...String(n)].forEach((c, k) => FONT[c].forEach((bits, r) => { for (let b = 0; b < 3; b++) if (bits & (4 >> b)) rect('rgba(255,255,255,.55)', x + k * 8 + b * 2, y + r * 2, 2, 2); }));

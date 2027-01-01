@@ -17,7 +17,7 @@ const PUSHED_BY = {
   '0fbc1af818852224083712e227484f5c0b2f8317': 'joenasr',
   'f146ef29eb69a9cda20784cb7e122742a80d8202': 'joenasr',
 };
-const AREAS = [[/^sim\.js$/, 'Rules and difficulty'], [/^ui\.js$/, 'Screen and controls'], [/^sound\.js$/, 'Sound'], [/^(style\.css|index\.html)$/, 'Look and layout'],
+const AREAS = [[/^sim\.js$/, 'Rules and difficulty'], [/^ui\.js$/, 'Screen and controls'], [/^sound\.js$/, 'Sound'], [/^rewards\.js$/, 'Rewards'], [/^(style\.css|index\.html)$/, 'Look and layout'],
   [/^(tools|\.github|\.claude)\//, 'Project tools'], [/\.md$/, 'Docs']];
 const area = f => (AREAS.find(([re]) => re.test(f)) || [0, 'Other files'])[1];
 

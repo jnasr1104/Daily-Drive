@@ -11,6 +11,11 @@ const MAIN = 'origin/main', REPO = 'https://github.com/jnasr1104/Daily-Drive';
 const GAME = ['index.html', 'style.css', 'sim.js', 'ui.js'];
 
 // ---------- change feed ----------
+// Early commits saved under the name Claude, and who actually pushed them.
+const PUSHED_BY = {
+  '0fbc1af818852224083712e227484f5c0b2f8317': 'joenasr',
+  'f146ef29eb69a9cda20784cb7e122742a80d8202': 'joenasr',
+};
 const AREAS = [[/^sim\.js$/, 'Rules and difficulty'], [/^ui\.js$/, 'Screen and controls'], [/^(style\.css|index\.html)$/, 'Look and layout'],
   [/^(tools|\.github|\.claude)\//, 'Project tools'], [/\.md$/, 'Docs']];
 const area = f => (AREAS.find(([re]) => re.test(f)) || [0, 'Other files'])[1];
@@ -21,7 +26,7 @@ function commits(range, branch) {
     const [who, when, title, body] = git('show', '-s', '--format=%an%x00%cI%x00%s%x00%b', sha).split('\0');
     const files = git('show', '--format=', '--name-only', sha).split('\n').filter(Boolean);
     return {
-      sha, who, when, title, branch, url: `${REPO}/commit/${sha}`, areas: [...new Set(files.map(area))],
+      sha, who: PUSHED_BY[sha] || who, when, title, branch, url: `${REPO}/commit/${sha}`, areas: [...new Set(files.map(area))],
       note: body.split('\n').filter(l => !/^(co-authored-by|claude-session|signed-off-by):/i.test(l)).join('\n').trim()
         .replace(/([^\n])\n(?![\n*-])/g, '$1 '),                        // undo hard line wraps
     };

@@ -22,6 +22,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-renderin
 .plays span { flex: 1; } .plays b { text-align: right; padding-right: 6px; } .plays .good b { color: #6fdc7e; } .plays .bad b { color: #ff8a7e; }
 .goals { list-style: none; margin: 0 0 12px; padding: 0; max-height: 46vh; overflow-y: auto; }
 .goals li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--soft); } .goals li + li { border-top: 1px solid #34373c; }
+.goals span { flex: 1; } .goals i { display: block; height: 6px; margin: 6px 0 3px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--at) 100% no-repeat #34373c; }
+#sheet .top + .note { margin: 0 0 6px; }
 .goals b { display: block; font-size: 16px; color: var(--cream); } .goals em { font-style: normal; font-weight: 700; color: var(--gold); white-space: nowrap; padding-right: 6px; } .goals .done { opacity: .55; }
 .earned { margin: 0 0 14px; padding: 10px 12px; background: var(--deep); font-size: 14px; } .earned b { display: block; font: 400 30px/1 'Jersey 10', monospace; color: var(--gold); } .earned span { display: block; }
 pre[hidden] { display: none; }

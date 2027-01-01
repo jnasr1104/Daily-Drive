@@ -162,19 +162,29 @@ function next() {
   lineup();
   const going = drive.running, stop = how => cue(() => { S.stopClock(drive, how); save(); next(); }, how);
   const ids = S.offers(drive);
-  show((going ? '<p class="clocknote">The clock is running until you snap</p>' : '') +
+  show((going ? `<p class="clocknote" id="note">${clockNote()}</p>` : '') +
     '<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}">${art(id)}${(S.RUNS[id] || S.PLAYS[id]).name}<small>${S.RUNS[id] ? 'Run' : S.PLAYS[id].kind + ' pass'}</small></button>`).join('') + '</div>' +
     (S.canKick(drive) ? `<div class="row"><button class="main" id="kick">Kick a ${S.kickYards(drive)} yard field goal<small>Make it and you win</small></button></div>` : '') +
     (going ? `<div class="row"><button id="to" ${drive.timeouts ? '' : 'disabled'}>Timeout<small>${drive.timeouts ? drive.timeouts + ' left' : 'None left'}</small></button><button id="sp" ${S.canSpike(drive) ? '' : 'disabled'}>Spike it<small>Costs a down</small></button></div>` : ''),
-    { ...Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => ready(id), 'pick', i)])), kick: cue(lineUpKick, 'pick', 2), to: stop('timeout'), sp: stop('spike') });
+    { ...Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => lineUp(() => ready(id)), 'pick', i)])), kick: cue(() => lineUp(lineUpKick), 'pick', 2), to: stop('timeout'), sp: stop('spike') });
+}
+const clockNote = () => drive.clock > S.TUNE.lineUp ? `Clock is running. Lining up takes ${S.TUNE.lineUp} seconds` : 'Not enough time to line up. Stop the clock!';
+function timeUp() { save(); record(); board(); A.play('horn'); }
+// Picking a play while the clock is running takes time off it, as the team gets set.
+function lineUp(then) {
+  if (drive.running) {
+    if (S.tick(drive, S.TUNE.lineUp)) { timeUp(); return next(); }
+    save(); $('clock').animate([{ color: '#ff6b5e', transform: 'scale(1.35)' }, { transform: 'scale(1)' }], 500);
+  }
+  then(); board();
 }
 // The clock between plays, in real time. It waits while you're on the main menu or away from the page.
 function runClock(dt) {
   if (!drive.running || drive.over || $('game').classList.contains('menu') || (play && !['set', 'aim', 'done'].includes(play.phase))) return;
   const was = Math.ceil(drive.clock), out = S.tick(drive, dt);
-  if (Math.ceil(drive.clock) !== was) { save(); board(); if ($('sp')) $('sp').disabled = !S.canSpike(drive); }
+  if (Math.ceil(drive.clock) !== was) { save(); board(); if ($('sp')) { $('sp').disabled = !S.canSpike(drive); $('note').textContent = clockNote(); } }
   if (!out) return;
-  save(); record(); board(); A.play('horn');
+  timeUp();
   if (!play || play.phase !== 'done') next();                 // otherwise the next screen is already on its way
 }
 function ready(id) {

@@ -21,6 +21,7 @@
     lineHold: 2.7, blockHold: 2.45, read: 0.85, chase: 6, chaseLine: 4.8,
     // field goals: aim swings this many degrees each way, in this many seconds
     swing: 14, swingTime: 1.9, powerTime: 1.7,
+    windMax: 15, windPush: 0.2, windCarry: 0.008,          // top speed in mph; sideways push and extra (or lost) distance for each mph
   };
 
   function rng(seed) {
@@ -216,9 +217,18 @@
   }
 
   // ---------- field goals ----------
+  // Each drive has one wind, the same for everyone. dir counts eighths of a turn: 0 blows toward the posts, 2 right, 4 back, 6 left.
+  function windFor(d) {
+    const r = rng(mix(d.seed, 501)), mph = Math.round(r() * TUNE.windMax), dir = Math.floor(r() * 8), a = dir * Math.PI / 4;
+    return { mph, dir, x: Math.round(Math.sin(a) * 1e6) / 1e6 * mph, y: Math.round(Math.cos(a) * 1e6) / 1e6 * mph };
+  }
+  // How far the wind has pushed the ball sideways. It builds up in the air, so long kicks bend the most.
+  const KICK_SPEED = 30;
+  const drift = (s, gone) => TUNE.windPush * s.wind.x * (gone / KICK_SPEED) ** 2 / 2;
+  const carryBy = s => 1 + s.wind.y * TUNE.windCarry;
   function newKick(d) {
     const los = d.los, s = {
-      los, kick: true, yards: kickYards(d), phase: 'aim', t: 0, w: 0, angle: TUNE.swing, power: 0, ball: null, runner: null, result: null,
+      wind: windFor(d), los, kick: true, yards: kickYards(d), phase: 'aim', t: 0, w: 0, angle: TUNE.swing, power: 0, ball: null, runner: null, result: null,
       qb: { x: 16.6, y: los - 8.6 }, rb: { x: 19, y: los - 7 }, wr: [], ol: [], df: [],
     };
     for (let i = 0; i < 7; i++) s.ol.push({ x: 18 + (i - 3) * 1.9, y: los - 1 });
@@ -226,7 +236,7 @@
     return s;
   }
   // How hard the kick has to be, from 0 to 1.
-  const needPower = s => Math.max(0.05, (s.yards - 24) / 44);
+  const needPower = s => Math.max(0.05, Math.min(0.95, ((s.yards + 1) / carryBy(s) - 25) / 44));
   function tapKick(s) {                                     // first tap sets the aim, second sets the power
     if (s.phase === 'aim') { s.phase = 'power'; s.w = 0; s.power = 0; }
     else if (s.phase === 'power') {
@@ -238,18 +248,18 @@
     if (s.phase === 'aim') { s.w += STEP; s.angle = TUNE.swing * Math.cos(s.w / TUNE.swingTime * 2 * Math.PI); return; }
     if (s.phase === 'power') { s.w += STEP; const u = s.w / TUNE.powerTime % 1; s.power = u < 0.5 ? u * 2 : 2 - u * 2; return; }
     s.t += STEP;
-    const b = s.ball, range = 25 + s.power * 44, a = s.angle * Math.PI / 180;
-    b.gone += 30 * STEP;
-    b.x = 18 + Math.tan(a) * b.gone; b.y = s.los - 7 + b.gone;
+    const b = s.ball, enough = s.power >= needPower(s), flies = (25 + s.power * 44) * carryBy(s), range = enough ? Math.max(flies, s.yards + 1) : flies, a = s.angle * Math.PI / 180;
+    b.gone += KICK_SPEED * STEP;
+    b.x = 18 + Math.tan(a) * b.gone + drift(s, b.gone); b.y = s.los - 7 + b.gone;
     b.h = Math.max(0, 36 * b.gone / range * (1 - b.gone / range));
     s.df.forEach(p => move(p, 18 + (p.x - 18) * 0.9, s.los - 2, 1.5, STEP));
     s.qb.y = Math.min(s.los - 7.6, s.qb.y + 3 * STEP);
-    const off = Math.abs(Math.tan(a) * s.yards);
-    if (s.power < needPower(s)) { if (b.gone >= range) finish(s, 'miss', s.los, { why: 'Short' }); }
+    const straight = Math.tan(a) * s.yards, at = straight + drift(s, s.yards), off = Math.abs(at);
+    if (!enough) { if (b.gone >= range) finish(s, 'miss', s.los, { why: s.power >= (s.yards - 24) / 44 ? 'Short, held up by the wind' : 'Short' }); }
     else if (b.gone >= s.yards) {
       if (off < 3) finish(s, 'fg', s.los);
       else if (off < 3.5) finish(s, 'miss', s.los, { why: 'Off the upright' });
-      else finish(s, 'miss', s.los, { why: s.angle < 0 ? 'Wide left' : 'Wide right' });
+      else finish(s, 'miss', s.los, { why: (at < 0 ? 'Wide left' : 'Wide right') + (Math.abs(straight) < 3 ? ', the wind took it' : '') });
     }
   }
 
@@ -417,6 +427,6 @@
     if (w.y >= GOAL) finish(s, 'td', GOAL);
   }
 
-  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, tick, drain, freeTime, stopClock, canSpike, newPlay, snap, throwTo, step, dist };
+  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, windFor, drift, rng, mix, route, newDrive, offers, applyPlay, tick, drain, freeTime, stopClock, canSpike, newPlay, snap, throwTo, step, dist };
   if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

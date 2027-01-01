@@ -171,11 +171,11 @@ function next() {
   play = null; call(''); board();
   if (drive.over) return ending();
   lineup();
-  const going = drive.running, stop = how => cue(() => { S.stopClock(drive, how); save(); next(); }, how);
+  const going = drive.running, wind = S.windFor(drive), stop = how => cue(() => { S.stopClock(drive, how); save(); next(); }, how);
   const ids = S.offers(drive);
   show((going ? `<p class="clocknote" id="note">${clockNote()}</p>` : '') +
     '<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}">${art(id)}${(S.RUNS[id] || S.PLAYS[id]).name}<small>${S.RUNS[id] ? 'Run' : S.PLAYS[id].kind + ' pass'}</small></button>`).join('') + '</div>' +
-    (S.canKick(drive) ? `<div class="row"><button class="main" id="kick">Kick a ${S.kickYards(drive)} yard field goal<small>Make it and you win</small></button></div>` : '') +
+    (S.canKick(drive) ? `<div class="row"><button class="main" id="kick">Kick a ${S.kickYards(drive)} yard field goal<small>Make it and you win. ${wind.mph ? `Wind ${wind.mph} mph ${arrow(wind)}` : 'No wind'}</small></button></div>` : '') +
     (going ? `<div class="row"><button id="to" ${drive.timeouts ? '' : 'disabled'}>Timeout<small>${drive.timeouts ? drive.timeouts + ' left' : 'None left'}</small></button><button id="sp" ${S.canSpike(drive) ? '' : 'disabled'}>Spike it<small>Costs a down</small></button></div>` : ''),
     { ...Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => lineUp(() => ready(id)), 'pick', i)])), kick: cue(() => lineUp(lineUpKick), 'pick', 2), to: stop('timeout'), sp: stop('spike') });
 }
@@ -208,11 +208,15 @@ function ready(id) {
   if (drive.down === 4) A.play('fourth');
   call('Tap to snap', play.rush ? (first ? 'Then hold and slide to steer' : S.RUNS[id].name) : first ? 'Then pull back and let go to throw' : S.PLAYS[id].name);
 }
+// The arrow points the way the wind is blowing: up is toward the posts.
+const BLOWS = ['toward the posts', 'toward the posts and right', 'right', 'back at you and right', 'back at you', 'back at you and left', 'left', 'toward the posts and left'];
+const arrow = w => `<svg class="arrow" style="--dir:${w.dir}" viewBox="0 0 12 12" shape-rendering="crispEdges" role="img" aria-label="blowing ${BLOWS[w.dir]}"><path d="M5 1h2v1h1v1h1v1h1v2H9V5H8V4H7v7H5V4H4v1H3v1H2V4h1V3h1V2h1z"/></svg>`;
 function lineUpKick() {
   choosing = null; play = S.newKick(drive); aim = null;
   sheet.innerHTML = '';
   cam = Math.min(play.qb.y - 7, 119 - BH / PX);              // show the posts if they fit
-  call('Tap to aim', play.yards + ' yard field goal');
+  $('wind').innerHTML = play.wind.mph ? `Wind${arrow(play.wind)}${play.wind.mph} mph` : 'No wind';
+  call('Tap to aim', `${play.yards} yard field goal${Math.abs(S.drift(play, play.yards)) >= 1 ? '. Aim into the wind' : ''}`);
 }
 const yards = n => n ? `${n > 0 ? '+' : ''}${n} ${Math.abs(n) === 1 ? 'yard' : 'yards'}` : 'No gain';
 // One play in plain words, and whether it helped.
@@ -570,7 +574,7 @@ function drawKick(s) {
   const x0 = 18, y0 = s.los - 7;
   if (s.phase === 'aim' || s.phase === 'power') {
     const a = Math.tan(s.angle * Math.PI / 180);
-    for (let k = 2; k < s.yards; k += 2) rect(Math.abs(a * s.yards) < 3 ? '#ffd23f' : '#f7f7f2', sx(x0 + a * k), sy(y0 + k), 2, 2);
+    for (let k = 2; k < s.yards; k += 2) rect('#f7f7f2', sx(x0 + a * k), sy(y0 + k), 2, 2);
   }
   if (s.phase === 'power') {
     const x = sx(18) - 50, y = sy(s.qb.y) + 8, ok = s.power >= S.needPower(s);
@@ -604,7 +608,7 @@ function tick(ms) {
     const want = Math.max(play.qb.y - 9, focus - BH / PX * 0.5);
     cam += (want - cam) * Math.min(1, dt * 7);
   }
-  showMenuButton();
+  showMenuButton(); $('wind').hidden = !(play && play.kick);
   if (!play || play.phase === 'set') warm();
   draw();
 }

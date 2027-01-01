@@ -13,7 +13,8 @@ function drive(seed, bot, log) {
   while (!d.over) {
     if (S.canKick(d) && (S.kickYards(d) < 45 || d.down === 4 || d.clock < 14)) {
       const k = S.newKick(d), late = () => (r() + r() - 1) * bot.tap;
-      const aimAt = S.TUNE.swingTime * 0.75 + late(), powerAt = S.TUNE.powerTime / 2 + late();
+      const into = Math.atan(-S.drift(k, k.yards) * bot.wind / k.yards) * 180 / Math.PI / S.TUNE.swing;
+      const aimAt = S.TUNE.swingTime * (1 - Math.acos(into) / (2 * Math.PI)) + late(), powerAt = S.TUNE.powerTime / 2 + late();
       while (k.phase === 'aim') { S.step(k); if (k.w >= aimAt) S.tapKick(k); }
       while (k.phase !== 'done') { S.step(k); if (k.phase === 'power' && k.w >= powerAt) S.tapKick(k); }
       log.plays[k.result.type] = (log.plays[k.result.type] || 0) + 1;
@@ -89,9 +90,9 @@ function drive(seed, bot, log) {
 }
 
 const bots = {
-  beginner: { wait: 1.3, need: 2.5, panic: 2.6, err: 4, steer: 0, tap: 0.16 },
-  decent: { wait: 1.0, need: 3.5, panic: 2.8, err: 2, steer: 18, tap: 0.1 },
-  expert: { wait: 0.8, need: 4.5, panic: 3.0, err: 0.5, steer: 8, tap: 0.06 },
+  beginner: { wait: 1.3, need: 2.5, panic: 2.6, err: 4, steer: 0, tap: 0.16, wind: 0.5 },
+  decent: { wait: 1.0, need: 3.5, panic: 2.8, err: 2, steer: 18, tap: 0.1, wind: 0.8 },
+  expert: { wait: 0.8, need: 4.5, panic: 3.0, err: 0.5, steer: 8, tap: 0.06, wind: 1 },
 };
 for (const [name, bot] of Object.entries(bots)) {
   if (steer !== undefined) bot.steer = steer;

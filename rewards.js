@@ -19,9 +19,12 @@
     { id: 'gold', name: 'Solid Gold', price: 2000, H: '#ffd23f', S: '#fff3b8', J: '#e8b21e', W: '#fff3b8', P: '#ffd23f' },
   ];
 
-  // Goals pay out once each. `f` holds the best moments of a finished drive, `s` the daily stats.
+  // Goals pay out once each, and only Daily Drives count.
+  // c.d is the finished drive, c.f its best moments, c.s the daily stats, c.t running totals.
+  // A goal with `of` is a long haul: it's met when count(c) gets there, and the list shows progress.
   const won = d => d.over === 'td' || d.over === 'fg';
   const GOALS = [
+    // one great drive
     { id: 'win', name: 'First win', how: 'Win a Daily Drive', pay: 50, met: c => c.s.wins >= 1 },
     { id: 'run', name: 'Ground and pound', how: 'Score a touchdown on a run', pay: 50, met: c => c.f.runTd },
     { id: 'big', name: 'Big play', how: 'Gain 30 yards on one play', pay: 50, met: c => c.f.long >= 30 },
@@ -30,25 +33,49 @@
     { id: 'kick', name: 'Big leg', how: 'Make a field goal of 50 yards or more', pay: 75, met: c => c.f.kick >= 50 },
     { id: 'late', name: 'Ice in your veins', how: 'Win with 10 seconds or less left', pay: 75, met: c => won(c.d) && c.d.clock <= 10 },
     { id: 'far', name: 'The long way', how: 'Win from 75 yards or more away', pay: 75, met: c => won(c.d) && 100 - c.d.start >= 75 },
-    { id: 's3', name: 'Warming up', how: 'Win 3 Daily Drives in a row', pay: 100, met: c => c.s.best >= 3 },
-    { id: 'prac', name: 'Gym rat', how: 'Win 10 practice drives', pay: 100, met: c => c.r.practiceWins >= 10 },
-    { id: 's7', name: 'Perfect week', how: 'Win 7 Daily Drives in a row', pay: 250, met: c => c.s.best >= 7 },
-    { id: 's30', name: 'Legend', how: 'Win 30 Daily Drives in a row', pay: 1000, met: c => c.s.best >= 30 },
+    { id: 'clean', name: 'Flawless', how: 'Win with no incompletions or sacks', pay: 75, met: c => won(c.d) && !c.d.plays.some(p => p.t === 'inc' || p.t === 'sack') },
+    { id: 'bomb', name: 'House call', how: 'Gain 50 yards on one play', pay: 150, met: c => c.f.long >= 50 },
+    // streaks
+    { id: 's3', name: 'Warming up', how: 'Win 3 days in a row', pay: 100, of: 3, count: c => c.s.best, now: c => c.s.streak },
+    { id: 's7', name: 'Perfect week', how: 'Win 7 days in a row', pay: 250, of: 7, count: c => c.s.best, now: c => c.s.streak },
+    { id: 's14', name: 'Unstoppable', how: 'Win 14 days in a row', pay: 500, of: 14, count: c => c.s.best, now: c => c.s.streak },
+    { id: 's30', name: 'Legend', how: 'Win 30 days in a row', pay: 1000, of: 30, count: c => c.s.best, now: c => c.s.streak },
+    // the grind
+    { id: 'w5', name: 'Getting the hang of it', how: 'Win 5 Daily Drives', pay: 100, of: 5, count: c => c.s.wins },
+    { id: 'w10', name: 'Starter', how: 'Win 10 Daily Drives', pay: 150, of: 10, count: c => c.s.wins },
+    { id: 'w25', name: 'All-star', how: 'Win 25 Daily Drives', pay: 300, of: 25, count: c => c.s.wins },
+    { id: 'w50', name: 'Captain', how: 'Win 50 Daily Drives', pay: 500, of: 50, count: c => c.s.wins },
+    { id: 'w100', name: 'Hall of Fame', how: 'Win 100 Daily Drives', pay: 1000, of: 100, count: c => c.s.wins },
+    { id: 'p30', name: 'Season ticket', how: 'Play 30 Daily Drives', pay: 200, of: 30, count: c => c.s.played },
+    { id: 'y500', name: 'Moving the chains', how: 'Gain 500 yards in all', pay: 150, of: 500, count: c => c.t.yards },
+    { id: 'y2500', name: 'Road warrior', how: 'Gain 2,500 yards in all', pay: 400, of: 2500, count: c => c.t.yards },
+    { id: 'fd50', name: 'Keep it going', how: 'Get 50 first downs', pay: 200, of: 50, count: c => c.t.firsts },
+    { id: 'run5', name: 'Workhorse', how: 'Score 5 touchdowns on runs', pay: 200, of: 5, count: c => c.t.runTds },
+    { id: 'fg5', name: 'Automatic', how: 'Win 5 Daily Drives with a field goal', pay: 200, of: 5, count: c => c.t.kicks },
   ];
+  const met = (g, c) => g.of ? g.count(c) >= g.of : g.met(c);
+  const context = (r, stats, d) => ({ d, t: r.totals, f: { long: 0, yac: 0, kick: 0, ...(d && d.best) }, s: stats || { played: 0, wins: 0, best: 0, streak: 0 } });
+  // How far along a long-haul goal is, or null for the one-drive kind.
+  const progress = (g, r, stats) => g.of ? Math.min(g.of, (g.now || g.count)(context(r, stats))) : null;
+  const doneCount = r => GOALS.filter(g => r.goals.includes(g.id)).length;
 
-  const fresh = r => ({ coins: 0, goals: [], owned: ['classic'], kit: 'classic', practiceWins: 0, ...r });
+  const fresh = r => ({ coins: 0, goals: [], owned: ['classic'], kit: 'classic', ...r, totals: { yards: 0, firsts: 0, runTds: 0, kicks: 0, ...(r && r.totals) } });
   const streakBonus = n => n > 1 ? Math.min(PAY.streakMax, n * PAY.streakDay) : 0;
 
   // Pays for a finished drive, once. Returns what was earned, as [label, coins] lines.
   function settle(r, d, daily, stats) {
     if (d.paid) return d.paid;
-    const s = stats || { wins: 0, best: 0, streak: 0 }, lines = [], win = won(d);
-    if (daily) {
+    const c = context(r, stats, d), lines = [], win = won(d);
+    if (!daily) { if (win) lines.push(['Practice win', PAY.practice]); }
+    else {
       lines.push(win ? ['Win', PAY.win] : ['Drive played', PAY.play]);
-      if (win && streakBonus(s.streak)) lines.push([s.streak + ' day streak', streakBonus(s.streak)]);
-    } else if (win) { r.practiceWins++; lines.push(['Practice win', PAY.practice]); }
-    const c = { d, s, r, f: { long: 0, yac: 0, kick: 0, ...d.best } };
-    for (const g of GOALS) if (!r.goals.includes(g.id) && g.met(c)) { r.goals.push(g.id); lines.push([g.name, g.pay]); }
+      if (win && streakBonus(c.s.streak)) lines.push([c.s.streak + ' day streak', streakBonus(c.s.streak)]);
+      r.totals.yards += Math.max(0, d.los - d.start);
+      r.totals.firsts += d.plays.filter(p => p.t === 'first').length;
+      if (c.f.runTd) r.totals.runTds++;
+      if (d.over === 'fg') r.totals.kicks++;
+      for (const g of GOALS) if (!r.goals.includes(g.id) && met(g, c)) { r.goals.push(g.id); lines.push([g.name, g.pay]); }
+    }
     r.coins += lines.reduce((n, l) => n + l[1], 0);
     return d.paid = lines;
   }
@@ -59,6 +86,6 @@
     r.kit = id;
     return true;
   }
-  const api = { PAY, KITS, GOALS, fresh, settle, buy, streakBonus };
+  const api = { PAY, KITS, GOALS, progress, doneCount, fresh, settle, buy, streakBonus };
   if (typeof module !== 'undefined') module.exports = api; else root.Rewards = api;
 })(typeof window !== 'undefined' ? window : globalThis);

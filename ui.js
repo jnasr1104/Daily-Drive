@@ -73,10 +73,11 @@ function show(html, handlers = {}) {
 // Buttons click by default. This gives one its own sound instead.
 const cue = (fn, ...sound) => Object.assign(() => { A.play(...sound); fn(); }, { cue: true });
 function setMenu(on) { $('game').classList.toggle('menu', on); }
-// The menu button hides while a play is moving, since leaving then would waste the down.
+// The menu button hides while a play is moving, since leaving then would waste the down,
+// and while the clock is running, so the menu can't be used as a free timeout.
 function showMenuButton() {
   const resting = play ? ['set', 'aim'].includes(play.phase) : !!sheet.innerHTML;
-  $('menu').hidden = !resting || $('game').classList.contains('menu');
+  $('menu').hidden = !resting || (drive.running && !drive.over) || $('game').classList.contains('menu');
 }
 function home() {
   dress();
@@ -90,7 +91,7 @@ function home() {
   show(`<p>${done || `<b>Today: ${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go.</b> ${GOALS()} Everyone gets the same drive, and you get one try.`}</p>${pay}
     <button class="main wide" id="go">${o ? "View today's results" : started ? "Resume today's drive" : "Start today's Daily Drive"}</button>
     <button class="wide" id="prac">Unlimited practice<small>New drive every time. Each win pays ${R.PAY.practice} coins.</small></button>
-    <div class="row"><button id="kits">Uniforms<small>${coins(wallet.coins)}</small></button><button id="goals">Goals<small>${wallet.goals.length} of ${R.GOALS.length} done</small></button></div>`,
+    <div class="row"><button id="kits">Uniforms<small>${coins(wallet.coins)}</small></button><button id="goals">Goals<small>${R.doneCount(wallet)} of ${R.GOALS.length} done</small></button></div>`,
   { kits: () => uniforms(), goals, go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
 }
 const coins = n => n === 1 ? '1 coin' : n.toLocaleString() + ' coins';
@@ -110,9 +111,11 @@ function uniforms(pick) {
 }
 function wear(k) { if (R.buy(wallet, k.id)) store.set('rewards', wallet); uniforms(); }
 function goals() {
-  show(`<div class="top"><h2>Goals</h2><b>${wallet.goals.length} of ${R.GOALS.length}</b></div><ul class="goals">` + R.GOALS.map(x => {
+  const s = store.get('stats');
+  show(`<div class="top"><h2>Goals</h2><b>${R.doneCount(wallet)} of ${R.GOALS.length}</b></div><p class="note">Only Daily Drives count toward goals.</p><ul class="goals">` + R.GOALS.map(x => {
     const done = wallet.goals.includes(x.id);
-    const n = x.id === 'prac' && !done ? ` (${wallet.practiceWins} so far)` : '';
+    const at = done ? null : R.progress(x, wallet, s && { ...s, streak: s.day >= dayNo - 1 ? s.streak : 0 });
+    const n = at === null ? '' : `<i style="--at:${at / x.of * 100}%"></i>${at.toLocaleString()} of ${x.of.toLocaleString()}`;
     return `<li class="${done ? 'done' : ''}"><span><b>${x.name}</b>${x.how}${n}</span><em>${done ? 'Done' : '+' + x.pay}</em></li>`;
   }).join('') + '</ul><button class="wide" id="back">Back</button>', { back: home });
 }

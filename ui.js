@@ -327,16 +327,17 @@ const rect = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
 const SKIN = ['#eab88c', '#c98d5d', '#96603a', '#62402a'], DARK = '#101114';
 // Mixes a color toward white (k > 0) or black (k < 0).
 const tint = (hex, k) => '#' + [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0'); }).join('');
+const STRIDE = 12, STRIDE_YARDS = 3.4;                         // drawings per stride, and the ground it covers
 const DIGIT = { 0: '757557', 1: '262227', 2: '717477', 3: '717177', 4: '557111', 5: '747177', 6: '747577', 7: '711222', 8: '757577', 9: '757177' };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-// frame 0 stands; 1 to 4 are a running stride. Our side is seen from behind, the defense from the front.
+// frame 0 stands; 1 to 12 are one full running stride. Our side is seen from behind, the defense from the front.
 function paint(kit, { front = false, big = 0, skin = SKIN[1], number = 12, frame: f = 0 } = {}) {
   const c = canvas(26, 30), q = c.getContext('2d'), m = 13;
   const r = (col, x, y, w, h) => { q.fillStyle = col; q.fillRect(x, y, w, h); };
   const both = (col, x, y, w, h) => { r(col, m - x - w, y, w, h); r(col, m + x, y, w, h); };
-  const { H, S: stripe, J, W, P } = kit, up = f === 2 || f === 4 ? 1 : 0, swing = [0, 3, 1, -3, -1][f], y = 2 - up;
+  const { H, S: stripe, J, W, P } = kit, wave = f ? Math.sin((f - 1) / STRIDE * Math.PI * 2) : 0, up = Math.abs(wave) > 0.8 ? 1 : 0, swing = Math.round(wave * 3), y = 2 - up;
   // legs: [left, right] lift off the ground
-  const lift = [[0, 0], [5, 0], [2, 0], [0, 5], [0, 2]][f];
+  const lift = [Math.round(Math.max(0, wave) * 5), Math.round(Math.max(0, -wave) * 5)];
   lift.forEach((l, i) => {
     const x = i ? m + 1 : m - 5 - big, w = 4 + big;
     r(P, x, y + 18, w, 5 - Math.ceil(l / 2) + up); r(tint(P, -0.25), i ? x + w - 1 : x, y + 18, 1, 5 - Math.ceil(l / 2));
@@ -372,7 +373,7 @@ let kit, sprites = {}, stands = [];
 function dress(k) {
   k = k || R.KITS.find(k => k.id === wallet.kit) || R.KITS[0];
   if (k === kit) return;
-  kit = k; sprites = {}; stands = [0, 1].map(seats);
+  kit = k; sprites = {}; warmed = 0; stands = [0, 1].map(seats);
 }
 const NUMBERS = { ol: [72, 65, 54, 78, 63], wr: [11, 84, 18, 80], rush: [99, 91, 93, 97], df: [24, 31, 52, 21, 38, 55, 20] };
 function sprite(team, role, i, frame) {
@@ -382,6 +383,11 @@ function sprite(team, role, i, frame) {
     number: role === 'qb' ? 12 : role === 'rb' ? 28 : NUMBERS[role][i % NUMBERS[role].length],
   });
 }
+// Draws every stride ahead of time, a few per frame between plays, so nothing stutters mid-play.
+const CAST = [['us', 'qb', 1], ['us', 'rb', 2], ['us', 'ol', 5], ['us', 'wr', 4], ['them', 'rush', 11], ['them', 'df', 11]]
+  .flatMap(([team, role, n]) => Array.from({ length: n * (STRIDE + 1) }, (_, k) => [team, role, Math.floor(k / (STRIDE + 1)), k % (STRIDE + 1)]));
+let warmed = 0;
+function warm() { for (let n = 0; n < 4 && warmed < CAST.length; n++) sprite(...CAST[warmed++]); }
 // The crowd, drawn once sitting and once on its feet. Plenty of fans wear your colors.
 const STAND = 260;
 function seats(cheering) {
@@ -428,15 +434,24 @@ function field() {
   if (top > 0) {
     rect('#101114', 0, top - 400, BW, 400);
     // After a win, two halves of the crowd take turns jumping up.
-    const won = drive && didWin(), beat = Math.floor(frame / 14) & 1;
+    const won = drive && didWin(), beat = Math.floor(last / 230) & 1;
     for (let k = 0; k < 8; k++) g.drawImage(stands[won && (k + beat) & 1 ? 1 : 0], k * 50, 0, 50, STAND * 2, k * 25, top - 4 - STAND, 25, STAND);
     rect('#16203a', 0, top - 4, BW, 4);
   }
   rect('#ffd23f', sx(18) - 1, sy(110) - 8, 2, 10); rect('#ffd23f', sx(18) - 16, sy(110) - 9, 32, 2);
   rect('#ffd23f', sx(18) - 16, sy(110) - 30, 2, 22); rect('#ffd23f', sx(18) + 14, sy(110) - 30, 2, 22);
 }
+// Legs turn over with the ground covered, so they match each player's speed on any screen, even in slow motion.
+const steps = new WeakMap();
+function stride(p, i) {
+  let s = steps.get(p);
+  if (!s) steps.set(p, s = { x: p.x, y: p.y, far: i * 0.9, at: -1 });
+  const d = Math.hypot(p.x - s.x, p.y - s.y);
+  if (d > 0.005) { s.far += d; s.x = p.x; s.y = p.y; s.at = last; }
+  return s.at >= 0 && last - s.at < 120 ? 1 + Math.floor(s.far / STRIDE_YARDS * STRIDE) % STRIDE : 0;
+}
 function man(p, team, moving, i, role) {
-  const f = moving ? 1 + (Math.floor(frame / 5 + i * 1.7) & 3) : 0, x = sx(p.x), y = sy(p.y);
+  const f = stride(p, i) * (moving ? 1 : 0), x = sx(p.x), y = sy(p.y);
   g.fillStyle = 'rgba(10,20,10,.35)'; g.beginPath(); g.ellipse(x, y, 6, 2, 0, 0, 7); g.fill();
   g.drawImage(sprite(team, role, i, f), x - 6.5, y - 14, 13, 15);
 }
@@ -532,6 +547,7 @@ function tick(ms) {
     cam += (want - cam) * Math.min(1, dt * 7);
   }
   showMenuButton();
+  if (!play || play.phase === 'set') warm();
   draw();
   requestAnimationFrame(tick);
 }

@@ -3,11 +3,13 @@
 // Example: node tools/balance.js decent 400 '{"cbSpeed":6.6}'
 const S = require('../sim.js');
 const [only, count, tweaks] = process.argv.slice(2);
-Object.assign(S.TUNE, JSON.parse(tweaks || '{}'));
+const { steer, clock = 0, ...tune } = JSON.parse(tweaks || '{}');
+Object.assign(S.TUNE, tune);
 
 // skill: throw error in yards, and how much separation the bot waits for.
 function drive(seed, bot, log) {
-  const d = S.newDrive(seed), r = S.rng(seed + 99);
+  const d = S.newDrive(seed); d.clock += clock;
+  const r = S.rng(seed + 99);
   while (!d.over) {
     if (S.canKick(d) && (S.kickYards(d) < 45 || d.down === 4 || d.clock < 14)) {
       const k = S.newKick(d), late = () => (r() + r() - 1) * bot.tap;
@@ -39,17 +41,17 @@ function drive(seed, bot, log) {
           S.throwTo(s, best.x + Math.cos(a) * e, best.y + Math.sin(a) * e);
         }
       }
-      if (s.rush && s.phase === 'run') {                       // head for the widest gap ahead
-        if (bot.steer && guard % bot.steer === 0 && s.rb.y > d.los - 2) {
+      if (s.phase === 'run') {                       // head for the widest gap ahead
+        if (bot.steer && guard % bot.steer === 0 && (!s.rush || s.rb.y > d.los - 2)) {
           let best = null, room = -1;
-          for (let x = Math.max(1, s.rb.x - 8); x <= Math.min(35, s.rb.x + 8); x += 1) {
-            const at = { x, y: s.rb.y + 2 + Math.abs(x - s.rb.x) * 0.8 };
-            const gap = Math.min(...s.df.map(q => S.dist(q, at))) - Math.abs(x - s.rb.x) * 0.25;
+          for (let x = Math.max(1, s.runner.x - 8); x <= Math.min(35, s.runner.x + 8); x += 1) {
+            const at = { x, y: s.runner.y + 2 + Math.abs(x - s.runner.x) * 0.8 };
+            const gap = Math.min(...s.df.map(q => S.dist(q, at))) - Math.abs(x - s.runner.x) * 0.25;
             if (gap > room) { room = gap; best = x; }
           }
           s.steer = best;
         }
-      } else if (s.phase === 'run' && s.df.some(p => S.dist(p, s.runner) < 2)) S.juke(s, s.runner.x < 18 ? 1 : -1);
+      }
       S.step(s);
     }
     if (s.phase !== 'done') throw new Error('play never ended');
@@ -72,6 +74,7 @@ const bots = {
   expert: { wait: 0.8, need: 4.5, panic: 3.0, err: 0.5, steer: 8, tap: 0.06 },
 };
 for (const [name, bot] of Object.entries(bots)) {
+  if (steer !== undefined) bot.steer = steer;
   if (only && only !== 'all' && only !== name) continue;
   const log = { plays: {}, over: {}, looks: {}, tds: {}, gain: 0, n: 0, runs: { n: 0, y: 0, stuffed: 0, big: 0 } };
   const N = +count || 400;

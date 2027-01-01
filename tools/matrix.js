@@ -1,7 +1,7 @@
 // For every play vs every defense: what a perfectly led throw to each receiver does.
 // Run: node tools/matrix.js   (C=catch %, avg yards, TD %, I=interception %)
 const S = require('../sim.js');
-for (const id of Object.keys(S.PLAYS)) {
+for (const id of Object.keys(S.PLAYS).filter(id => S.PLAYS[id].base === id)) {       // mirrored copies behave the same
   const row = [];
   for (const look of ['man', 'zone', 'blitz']) {
     let n = 0, c = 0, y = 0, td = 0, int = 0;

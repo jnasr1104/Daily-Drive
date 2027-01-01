@@ -126,7 +126,6 @@
     kick() { thump(0, 210, 0.75, 0.2); noise(0, 0.06, { freq: 900, vol: 0.5 }); cheer(0.1, CROWD * 0.8); },
     good() { whistle(0, 0.16); [5, 8, 10, 12].forEach((n, i) => pluck(0.2 + i * 0.1, n, i === 3 ? 0.7 : 0.18, 0.13)); cheer(0, 0.5, { attack: 0.1 }); },
     noGood() { tone(0, 1250, 0.3, { type: 'triangle', vol: 0.12, to: 900 }); [4, 2, 0].forEach((n, i) => tone(0.25 + i * 0.17, note(n), i === 2 ? 0.5 : 0.16, { type: 'triangle', vol: 0.15 })); },
-    juke() { tone(0, 300, 0.12, { vol: 0.09, to: 1100 }); noise(0, 0.1, { freq: 2600, vol: 0.18 }); },
     tick(left) { tone(0, left <= 5 ? 1175 : 880, 0.03, { vol: 0.07 }); thump(0, 70, 0.3, 0.12); thump(0.14, 60, 0.2, 0.12); },
 
     // how it ended

@@ -67,15 +67,22 @@ function show(html, handlers = {}) {
 // ---------- screens ----------
 // Buttons click by default. This gives one its own sound instead.
 const cue = (fn, ...sound) => Object.assign(() => { A.play(...sound); fn(); }, { cue: true });
+function setMenu(on) { $('game').classList.toggle('menu', on); }
+// The menu button hides while a play is moving, since leaving then would waste the down.
+function showMenuButton() {
+  const resting = play ? ['set', 'aim'].includes(play.phase) : !!sheet.innerHTML;
+  $('menu').hidden = !resting || $('game').classList.contains('menu');
+}
 function home() {
+  setMenu(true); aim = null;
   mode = 'daily'; loadDaily(); play = null; choosing = null; call(''); board();
   lineup();
   const started = drive.plays.length > 0;
-  show(`<h1>Daily Drive</h1>
-    <p>${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go. ${GOALS()} Everyone gets this same drive today, and you get one try.</p>
-    <div class="row"><button class="main" id="go">${drive.over ? "See today's result" : started ? 'Resume drive' : "Play today's drive"}</button><button id="prac">Practice</button></div>
-    <p class="note">New here? Practice is unlimited and doesn't count.</p>`,
-  { go: drive.over ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
+  const o = drive.over, done = o && (didWin() ? 'You won today. Come back tomorrow for a new drive.' : 'You came up short today. Come back tomorrow for a new drive.');
+  show(`<p>${done || `<b>Today: ${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go.</b> ${GOALS()} Everyone gets the same drive, and you get one try.`}</p>
+    <button class="main wide" id="go">${o ? "View today's results" : started ? "Resume today's drive" : "Start today's Daily Drive"}</button>
+    <button class="wide" id="prac">Unlimited practice<small>New drive every time. Doesn't count.</small></button>`,
+  { go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
 }
 const GOALS = () => drive.deficit < 3 ? 'A field goal or a touchdown wins it.' : 'Only a touchdown wins it.';
 function practice() { mode = 'practice'; drive = S.newDrive((Math.random() * 4294967296) >>> 0); next(); }
@@ -86,14 +93,14 @@ function lineup() { choosing = S.newPlay(drive, 'verts'); }
 function art(id) {
   const run = S.RUNS[id];
   if (run) {
-    const x = 50 + run.hole * 2.6, from = 50 - (Math.sign(run.hole) || 1) * 7;
+    const x = 50 + run.hole * 2.6, from = 50 - run.side * (run.fake ? -7 : 7);
     return `<svg viewBox="0 0 100 82" aria-hidden="true"><path d="M0 52H100" stroke="#fff" opacity=".4"/>` +
       [-2, -1, 0, 1, 2].map(i => `<path d="M${50 + i * 9 - 3} 55h6v6h-6z" fill="#f7f7f2"/>`).join('') +
-      `<path d="M${from} 74Q${x} 68 ${x} 46V16" fill="none" stroke="#ffd23f" stroke-width="3.5"/><path d="M${x - 7} 18L${x} 6L${x + 7} 18z" fill="#ffd23f"/></svg>`;
+      `<path d="M${from} 76${run.fake ? `L${50 - run.side * 9} 68` : ''}Q${x} 66 ${x} 46V16" fill="none" stroke="#ffd23f" stroke-width="3.5"/><path d="M${x - 7} 18L${x} 6L${x + 7} 18z" fill="#ffd23f"/></svg>`;
   }
   const col = ['#ffd23f', '#ff8a75', '#f7f7f2', '#9be7ff'];
   const X = x => x * 2.6 + 3, Y = y => 74 - y * 2.7;
-  return `<svg viewBox="0 0 100 82" aria-hidden="true"><path d="M0 74H100" stroke="#fff" opacity=".4"/>` + S.STARTS.map((x, i) => {
+  return `<svg viewBox="0 0 100 82" aria-hidden="true"><path d="M0 74H100" stroke="#fff" opacity=".4"/>` + S.PLAYS[id].at.map((x, i) => {
     const r = S.PLAYS[id].routes[i], side = x < 18 ? 1 : -1;
     const p = [[x, 0], ...r.pts.map(([a, b]) => [x + a * side, b])].map(([a, b]) => X(a).toFixed(1) + ' ' + Math.max(4, Y(b)).toFixed(1));
     const e = p[p.length - 1].split(' ');
@@ -102,6 +109,7 @@ function art(id) {
   }).join('') + '</svg>';
 }
 function next() {
+  setMenu(false);
   play = null; call(''); board();
   if (drive.over) return ending();
   if (drive.running && S.outOfTime(drive)) { S.restart(drive); save(); record(); A.play('horn'); return ending(); }
@@ -140,6 +148,7 @@ function shareText() {
   return `Daily Drive #${dayNo}\n${line}\n${drive.plays.map(p => ICON[p.t]).join('')}`;
 }
 function ending() {
+  setMenu(false);
   play = null; lineup(); board(); call('');
   const won = didWin(), kick = drive.plays[drive.plays.length - 1];
   A.play('tune', drive.plays, won);
@@ -149,7 +158,7 @@ function ending() {
   const s = store.get('stats');
   show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : 'Drive over'}</h2><p>${why}${won || drive.deficit ? '' : ` ${drive.opponent} wins it in overtime.`}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>` +
     (daily && s ? `<div class="row stats"><div><b>${s.played}</b>played</div><div><b>${Math.round(s.wins / s.played * 100)}%</b>won</div><div><b>${s.streak}</b>streak</div><div><b>${s.best}</b>best</div></div>` : '') +
-    `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Home</button>'}</div>` +
+    `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Main menu</button>'}</div>` +
     (daily ? '<p class="note">A new drive arrives at midnight.</p>' : ''),
   { prac: cue(practice, 'start'), hm: home, share: cue(async () => {
     try { await navigator.clipboard.writeText(shareText()); $('share').textContent = 'Copied'; }
@@ -183,7 +192,6 @@ cv.addEventListener('pointerdown', e => {
     S.snap(play); drive.pending = true; save(); call(''); A.play('snap');
     if (!play.rush) return;                       // on a run, the tap that snaps can also steer
   }
-  if (play.rush) { steerTo(e); }
   if (play.phase === 'live' || play.phase === 'run' || play.phase === 'air') {
     aim = { id: e.pointerId, a: pos(e), b: pos(e) };
     try { cv.setPointerCapture(e.pointerId); } catch { /* fine without */ }
@@ -192,28 +200,26 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   if (!aim || e.pointerId !== aim.id) return;
   aim.b = pos(e);
-  if (play && play.rush) return steerTo(e);
-  const dx = aim.b.x - aim.a.x;
-  if (play && play.phase === 'run' && Math.abs(dx) > 28) { if (S.juke(play, Math.sign(dx))) A.play('juke'); aim.a = aim.b; }
 });
 cv.addEventListener('pointerup', e => {
   if (!aim || e.pointerId !== aim.id) return;
   aim.b = pos(e);
-  if (play && play.rush) play.steer = null;        // let go: run straight ahead
+  if (play) play.steer = null;                     // let go: run straight ahead
   const t = target();
   if (t && play && play.phase === 'live') { S.throwTo(play, t.x, t.y); A.play('throw', play.ball.dur); }
   aim = null;
 });
-cv.addEventListener('pointercancel', () => { aim = null; if (play && play.rush) play.steer = null; });
-// On a run, the back heads for the spot above your finger.
-function steerTo(e) {
+cv.addEventListener('pointercancel', () => { aim = null; if (play) play.steer = null; });
+// Whoever is running with the ball heads for the spot above your finger: the back on a run, or a receiver after the catch.
+const carrying = () => play && !play.kick && (play.rush ? ['live', 'run'].includes(play.phase) : play.phase === 'run');
+function steerTo(p) {
   const r = cv.getBoundingClientRect();
-  play.steer = ((e.clientX - r.left) / r.width * BW - MARGIN) / PX;
+  play.steer = ((p.x - r.left) / r.width * BW - MARGIN) / PX;
 }
 // Arrow keys steer too.
 for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
   const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-  if (dir && play && play.rush && play.rb) { play.steer = type === 'keydown' ? play.rb.x + dir * 30 : null; e.preventDefault(); }
+  if (dir && carrying()) { play.steer = type === 'keydown' ? 18 + dir * 30 : null; e.preventDefault(); }
 });
 function target() {
   if (!aim || !play || play.rush || play.phase !== 'live') return null;
@@ -232,6 +238,7 @@ function showSound() {
   $('sound').setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
   $('sound').innerHTML = `<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5z${muted ? 'M7 4h1v1H7zM8 5h1v1H8zM9 6h1v1H9zM10 7h1v1h-1zM10 4h1v1h-1zM9 5h1v1H9zM8 6h1v1H8zM7 7h1v1H7z' : 'M7 4h1v4H7zM9 3h1v6H9z'}"/></svg>`;
 }
+$('menu').onclick = () => { A.play('tap'); home(); };
 $('sound').onclick = () => { muted = !muted; store.set('muted', muted); showSound(); A.unlock(); A.play('sound'); };
 showSound();
 
@@ -304,7 +311,6 @@ function man(p, team, moving, i) {
   const x = sx(p.x), y = sy(p.y);
   rect('rgba(20,10,20,.3)', x - 4, y - 1, 9, 2);
   g.drawImage(sprites[team][f], x - 4, y - 11);
-  if (p.stun > 0) { rect('#ffd23f', x - 3 + (frame >> 2) % 5, y - 15, 2, 2); }
 }
 function pigskin(x, y) { rect('#101114', x - 3, y - 2, 6, 4); rect('#8a4b22', x - 2, y - 2, 5, 3); rect('#f7f7f2', x - 1, y - 2, 2, 1); }
 function ring(x, y, c) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.ellipse(sx(x) + .5, sy(y) + .5, 9, 6, 0, 0, 7); g.stroke(); rect(c, sx(x), sy(y), 1, 1); }
@@ -338,7 +344,7 @@ function draw() {
     ...s.ol.map((p, i) => [p, 'us', live && s.t < 3, i]), [s.qb, 'us', false, 0],
     ...(s.rb ? [[s.rb, 'us', live && !s.kick, 1]] : []),
     ...s.wr.map((p, i) => [p, 'us', live && (s.rush || p === s.runner || (s.phase !== 'run' && !!p.path[p.leg])), i]),
-    ...s.df.map((p, i) => [p, 'them', live && !(p.stun > 0), i]),
+    ...s.df.map((p, i) => [p, 'them', live, i]),
   ].sort((a, b) => b[0].y - a[0].y);
   for (const a of all) man(...a);
   if (s.kick) return drawKick(s);
@@ -376,11 +382,12 @@ function drawKick(s) {
 function tick(ms) {
   const dt = Math.min(0.05, (ms - last) / 1000); last = ms; frame++;
   if (play && play.phase !== 'done') {
+    if (aim && carrying()) steerTo(aim.b);
     acc += dt * (target() ? AIM_SLOW : 1);
     while (acc >= S.STEP && play.phase !== 'done') { S.step(play); acc -= S.STEP; }
     listen();
     board();
-    if (play.phase === 'run' && !play.rush && !play.told) { play.told = 1; if (!store.get('taught')) call('', 'Swipe left or right to juke', 1200); }
+    if (play.phase === 'run' && !play.rush && !play.told) { play.told = 1; if (!store.get('taughtCatch')) { store.set('taughtCatch', 1); call('', 'Hold and slide to steer', 1500); } }
     if (play.phase === 'done') playOver();
   }
   if (!play) listen();
@@ -392,6 +399,7 @@ function tick(ms) {
     const want = Math.max(play.qb.y - 9, focus - BH / PX * 0.5);
     cam += (want - cam) * Math.min(1, dt * 7);
   }
+  showMenuButton();
   draw();
   requestAnimationFrame(tick);
 }

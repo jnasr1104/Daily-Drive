@@ -48,12 +48,16 @@ feed.sort((a, b) => new Date(b.when) - new Date(a.when));
 // ---------- output ----------
 fs.mkdirSync(out, { recursive: true });
 for (const f of GAME) fs.writeFileSync(path.join(out, f), git('show', `${MAIN}:${f}`) + '\n');
-for (const f of ['panel.css', 'panel.js']) fs.copyFileSync(path.join(__dirname, f), path.join(out, f));
+for (const f of ['panel.css', 'panel.js', 'refresh.js']) fs.copyFileSync(path.join(__dirname, f), path.join(out, f));
 fs.writeFileSync(path.join(out, 'changes.json'), JSON.stringify(feed, null, 1) + '\n');
 
 const page = path.join(out, 'index.html'), html = fs.readFileSync(page, 'utf8');
 if (!html.includes('</head>') || !html.includes('</body>')) throw new Error('index.html needs </head> and </body> for the panel to attach to');
+// Each version gets its own file addresses, so browsers never mix old and new files.
+const version = git('rev-parse', '--short=12', MAIN);
+fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({ version }) + '\n');
 fs.writeFileSync(page, html
   .replace('</head>', () => '<link rel="stylesheet" href="panel.css">\n</head>')
-  .replace('</body>', () => '<script src="panel.js"></script>\n</body>'));
+  .replace('</body>', () => '<script src="panel.js"></script>\n<script src="refresh.js"></script>\n</body>')
+  .replace(/((?:src|href)="[\w-]+\.(?:js|css))"/g, `$1?v=${version}"`));
 console.log(JSON.stringify({ main: git('rev-parse', MAIN), changes: feed.map(c => `${c.sha.slice(0, 7)} ${c.who}: ${c.title}${c.branch ? ` [${c.branch}]` : ''}`) }, null, 1));

@@ -1,0 +1,144 @@
+// Daily Drive: sound effects, all made in code (no audio files).
+// Everything musical uses one scale, and notes climb as the drive nears the end zone.
+// At the end, the drive plays back as a tune: one note or more for each play.
+(function (root) {
+  const VOLUME = 0.9, CROWD = 0.11;                             // overall loudness; crowd murmur
+  const SCALE = [0, 2, 4, 7, 9];                                // D major pentatonic
+  const note = n => 146.83 * 2 ** (Math.floor(n / 5) + SCALE[((n % 5) + 5) % 5] / 12);
+  const climb = yard => 5 + Math.round(Math.max(0, Math.min(100, yard)) / 100 * 5);   // field position to scale step
+
+  let ac = null, out = null, hiss = null, crowd = null, crowdLevel = 0, muted = false, clearAt = 0;
+
+  function open() {
+    const AC = root.AudioContext || root.webkitAudioContext;
+    if (!AC) return;
+    ac = new AC();
+    const limit = ac.createDynamicsCompressor();
+    limit.threshold.value = -10; limit.ratio.value = 12; limit.attack.value = 0.002;
+    out = ac.createGain(); out.gain.value = muted ? 0 : VOLUME;
+    out.connect(limit); limit.connect(ac.destination);
+    hiss = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const d = hiss.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+
+  // ---------- building blocks ----------
+  // vol is the peak; the sound fades out over dur. "to" slides the pitch.
+  function shape(vol, t, dur, attack) {
+    const a = ac.createGain();
+    a.gain.setValueAtTime(0.0001, t);
+    a.gain.linearRampToValueAtTime(vol, t + attack);
+    a.gain.exponentialRampToValueAtTime(vol * 0.03, t + dur);
+    a.gain.linearRampToValueAtTime(0, t + dur + 0.015);
+    a.connect(out);
+    return a;
+  }
+  function tone(at, freq, dur, { type = 'square', vol = 0.12, to, attack = 0.004 } = {}) {
+    const t = ac.currentTime + at, o = ac.createOscillator();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    o.connect(shape(vol, t, dur, attack)); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noise(at, dur, { vol = 0.3, type = 'bandpass', freq = 1000, to, q = 1, attack = 0.004 } = {}) {
+    const t = ac.currentTime + at, n = ac.createBufferSource(), f = ac.createBiquadFilter();
+    n.buffer = hiss; n.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t);
+    if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    n.connect(f); f.connect(shape(vol, t, dur, attack));
+    n.start(t, Math.random()); n.stop(t + dur + 0.02);
+  }
+  const pluck = (at, n, dur = 0.16, vol = 0.11) => { tone(at, note(n), dur, { vol }); tone(at, note(n) * 2, dur * 0.6, { type: 'triangle', vol: vol * 0.7 }); };
+  const thump = (at, freq = 150, vol = 0.5, dur = 0.16) => tone(at, freq, dur, { type: 'triangle', vol, to: 42 });   // triangle, so phone speakers can play it
+  function whistle(at, dur) {
+    for (let k = 0; k < dur; k += 0.035) tone(at + k, 2050 + (Math.round(k / 0.035) % 2) * 190, 0.045, { type: 'triangle', vol: 0.15 });
+    noise(at, dur, { freq: 2300, q: 6, vol: 0.2 });
+  }
+
+  // ---------- the sounds ----------
+  const SOUNDS = {
+    // menus
+    tap() { tone(0, note(10), 0.05, { vol: 0.07 }); },
+    start() { [5, 7, 8, 10].forEach((n, i) => pluck(i * 0.075, n)); thump(0.3); },
+    pick(kind) { pluck(0, 7 + kind, 0.09); pluck(0.06, 8 + kind * 2, 0.14); },            // deeper plays sound higher
+    copy() { pluck(0, 12, 0.08); pluck(0.08, 15, 0.22); },
+    sound() { pluck(0, 8, 0.08); pluck(0.07, 10, 0.14); },
+
+    // between plays
+    fourth() { [0, 0.16, 0.32, 0.4, 0.48].forEach((t, i) => thump(t, 120 + i * 12, 0.35 + i * 0.04)); },
+    timeout() { whistle(0, 0.16); whistle(0.22, 0.3); },
+    hurry() { [0, 0.1, 0.2].forEach((t, i) => { noise(t, 0.05, { freq: 1700, vol: 0.35 }); tone(t, note(6 + i), 0.07, { vol: 0.08 }); }); },
+    spike() { tone(0, 700, 0.09, { type: 'triangle', vol: 0.15, to: 180 }); thump(0.09, 190, 0.6); noise(0.09, 0.07, { freq: 900, vol: 0.4 }); },
+
+    // the play
+    snap() {                                                                             // "hut, hut", then pads
+      [0, 0.09].forEach(t => tone(t, 210, 0.06, { type: 'sawtooth', vol: 0.16, to: 130 }));
+      noise(0.16, 0.1, { freq: 500, vol: 0.45 }); thump(0.16, 110, 0.35);
+    },
+    aim(notch) { tone(0, 260 + notch * 45, 0.025, { type: 'triangle', vol: 0.1 }); },     // ratchets up with the pull
+    throw(hang) {                                                                         // lasts as long as the ball is up
+      noise(0, 0.16, { freq: 700, to: 2600, vol: 0.45 });
+      tone(0.03, 520, hang / 2, { type: 'sine', vol: 0.05, to: 1150, attack: 0.05 });
+      tone(0.03 + hang / 2, 1150, hang / 2, { type: 'sine', vol: 0.04, to: 520, attack: 0.02 });
+    },
+    catch(yard) { noise(0, 0.05, { freq: 1300, vol: 0.5 }); pluck(0.01, climb(yard) + 2, 0.14); },
+    juke() { tone(0, 300, 0.12, { vol: 0.09, to: 1100 }); noise(0, 0.1, { freq: 2600, vol: 0.18 }); },
+    tick(left) { tone(0, left <= 5 ? 1175 : 880, 0.03, { vol: 0.07 }); thump(0, 70, 0.3, 0.12); thump(0.14, 60, 0.2, 0.12); },
+
+    // how it ended
+    tackle() { noise(0, 0.13, { type: 'lowpass', freq: 1400, to: 200, vol: 0.55 }); thump(0, 130, 0.55); },
+    sack() { noise(0, 0.25, { type: 'lowpass', freq: 1800, to: 120, vol: 0.7 }); thump(0, 170, 0.7, 0.3); tone(0.12, 220, 0.35, { vol: 0.09, to: 82 }); },
+    sideline() { noise(0, 0.08, { freq: 600, vol: 0.3 }); whistle(0.08, 0.2); },
+    drop() { [0, 0.15, 0.25].forEach((t, i) => thump(t, 170 - i * 20, 0.4 / (i + 1), 0.09)); tone(0.05, note(4), 0.2, { type: 'triangle', vol: 0.1, to: note(2) }); },
+    swat() { noise(0, 0.05, { freq: 2100, vol: 0.6 }); this.drop(); },
+    first(yard) { const n = climb(yard); [0, 2, 4].forEach((k, i) => pluck(0.12 + i * 0.08, n + k)); noise(0.1, 0.7, { freq: 900, vol: 0.12, attack: 0.15 }); },
+    intercept() {
+      [7, 5.9, 4.8, 3].forEach((n, i) => tone(i * 0.15, 146.83 * 2 ** (n / 5), i === 3 ? 0.6 : 0.16, { type: 'sawtooth', vol: 0.14 }));
+      noise(0, 1.1, { freq: 700, to: 260, vol: 0.4, attack: 0.12 });                     // the crowd groans
+    },
+    touchdown() {
+      [5, 7, 8, 10, 8, 10, 12].forEach((n, i) => { const t = [0, 0.1, 0.2, 0.3, 0.52, 0.62, 0.72][i]; pluck(t, n, i === 6 ? 0.8 : 0.2, 0.13); pluck(t, n - 3, i === 6 ? 0.8 : 0.2, 0.06); });
+      [0, 0.3, 0.72].forEach(t => thump(t, 140, 0.5));
+      noise(0, 1.9, { freq: 1000, to: 750, q: 0.6, vol: 0.34, attack: 0.25 });            // the crowd roars
+    },
+    horn() { [110, 138.6, 165].forEach(f => tone(0, f, 0.95, { type: 'sawtooth', vol: 0.16, attack: 0.03 })); clearAt = ac.currentTime + 1; },
+
+    // The whole drive as a tune. Good plays step up the scale, bad ones fall.
+    tune(plays, won) {
+      let n = 5, t = Math.max(0.15, clearAt - ac.currentTime);
+      const beat = Math.min(0.17, 2.6 / plays.length);
+      for (const p of plays) {
+        if (p.t === 'gain') pluck(t, n += p.g > 0 ? 1 : 0, beat);
+        else if (p.t === 'first') { pluck(t, n += 1, beat * 0.6); pluck(t + beat / 2, n += 1, beat); }
+        else if (p.t === 'sack') tone(t, note(n -= 2), beat, { type: 'sawtooth', vol: 0.09 });
+        else if (p.t === 'inc' || p.t === 'spike') noise(t, 0.05, { freq: p.t === 'inc' ? 450 : 1700, vol: 0.3 });
+        n = Math.max(2, Math.min(14, n)); t += beat;
+      }
+      if (won) [10, 12, 15].forEach((k, i) => pluck(t + i * 0.07, k, i === 2 ? 0.6 : 0.15));
+      else { tone(t + 0.05, note(3), 0.3, { type: 'triangle', vol: 0.16 }); tone(t + 0.3, note(0), 0.7, { type: 'triangle', vol: 0.16 }); }
+    },
+  };
+
+  root.Sound = {
+    // Browsers only allow sound after a tap, so this runs on every tap until sound is on.
+    unlock() {
+      if (muted) return;
+      if (!ac) open();
+      if (ac && ac.state !== 'running') ac.resume().catch(() => {});
+    },
+    play(name, ...args) { if (ac && !muted && !root.document.hidden) SOUNDS[name](...args); },
+    // Crowd murmur behind a play, from 0 (silent) to 1 (at the goal line).
+    crowd(level) {
+      if (!ac || Math.abs(level - crowdLevel) < (level ? 0.04 : 0.001)) return;
+      if (!crowd) {
+        const n = ac.createBufferSource(), f = ac.createBiquadFilter();
+        n.buffer = hiss; n.loop = true; f.type = 'bandpass'; f.frequency.value = 650; f.Q.value = 0.7;
+        crowd = ac.createGain(); crowd.gain.value = 0;
+        n.connect(f); f.connect(crowd); crowd.connect(out); n.start();
+      }
+      crowdLevel = level;
+      crowd.gain.setTargetAtTime(level * CROWD, ac.currentTime, 0.35);
+    },
+    mute(on) { muted = on; if (ac) out.gain.setTargetAtTime(on ? 0 : VOLUME, ac.currentTime, 0.015); },
+    pause(on) { if (ac) (on ? ac.suspend() : ac.resume()).catch(() => {}); },
+  };
+})(window);

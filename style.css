@@ -12,6 +12,8 @@ body { margin: 0; background: var(--deep); color: var(--cream); font: 16px/1.45 
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; display: block; }
 #call { position: absolute; inset: 15% 0 auto; padding: 0 20px; margin: 0; text-align: center; pointer-events: none; font: 400 52px/1 'Jersey 10', monospace; text-shadow: 3px 3px 0 var(--deep), -2px 0 0 var(--deep), 0 -2px 0 var(--deep); }
 #call small { display: block; font: 700 17px/1.4 Chivo, sans-serif; margin-top: 4px; }
+#sound { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; min-height: 0; padding: 10px; background: rgba(53, 20, 47, .8); border: 0; }
+#sound svg { display: block; width: 24px; height: 24px; fill: var(--cream); }
 #sheet { position: absolute; inset: auto 0 0; background: var(--plum); border-top: 4px solid var(--deep); padding: 16px 14px 18px; max-height: 100%; overflow-y: auto; }
 #sheet:empty { display: none; }
 h1, h2 { font: 400 62px/.9 'Jersey 10', monospace; margin: 0 0 8px; } h2 { font-size: 38px; }

@@ -8,7 +8,8 @@ if (!out) { console.error('Usage: node tools/preview/build.js <output folder>');
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', cwd: __dirname, maxBuffer: 64e6 }).trim();
 const MAIN = 'origin/main', REPO = 'https://github.com/jnasr1104/Daily-Drive';
-const GAME = ['index.html', 'style.css', 'sim.js', 'ui.js'];
+// index.html and every script and stylesheet it loads from this project.
+const GAME = ['index.html', ...[...git('show', `${MAIN}:index.html`).matchAll(/(?:src|href)="([\w./-]+\.(?:js|css))"/g)].map(m => m[1])];
 
 // ---------- change feed ----------
 // Early commits saved under the name Claude, and who actually pushed them.
@@ -16,7 +17,7 @@ const PUSHED_BY = {
   '0fbc1af818852224083712e227484f5c0b2f8317': 'joenasr',
   'f146ef29eb69a9cda20784cb7e122742a80d8202': 'joenasr',
 };
-const AREAS = [[/^sim\.js$/, 'Rules and difficulty'], [/^ui\.js$/, 'Screen and controls'], [/^(style\.css|index\.html)$/, 'Look and layout'],
+const AREAS = [[/^sim\.js$/, 'Rules and difficulty'], [/^ui\.js$/, 'Screen and controls'], [/^sound\.js$/, 'Sound'], [/^(style\.css|index\.html)$/, 'Look and layout'],
   [/^(tools|\.github|\.claude)\//, 'Project tools'], [/\.md$/, 'Docs']];
 const area = f => (AREAS.find(([re]) => re.test(f)) || [0, 'Other files'])[1];
 

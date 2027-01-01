@@ -1,6 +1,6 @@
 // Daily Drive: screen, controls and saving. The rules live in sim.js.
 {
-const S = window.Sim, $ = id => document.getElementById(id);
+const S = window.Sim, A = window.Sound, $ = id => document.getElementById(id);
 const cv = $('field'), g = cv.getContext('2d'), sheet = $('sheet');
 const PX = 5, MARGIN = 10, BW = S.WIDTH * PX + MARGIN * 2;   // low-res pixel buffer
 const AIM_SLOW = 0.35, AIM_GAIN = 46;                         // slow motion while aiming; yards per 200px pull
@@ -59,10 +59,12 @@ function call(text, sub, ms) {
 }
 function show(html, handlers = {}) {
   sheet.innerHTML = html; sheet.scrollTop = 0; frameTeam();
-  for (const [id, fn] of Object.entries(handlers)) if ($(id)) $(id).onclick = fn;
+  for (const [id, fn] of Object.entries(handlers)) if ($(id)) $(id).onclick = () => { if (!fn.cue) A.play('tap'); fn(); };
 }
 
 // ---------- screens ----------
+// Buttons click by default. This gives one its own sound instead.
+const cue = (fn, ...sound) => Object.assign(() => { A.play(...sound); fn(); }, { cue: true });
 function home() {
   mode = 'daily'; loadDaily(); play = null; choosing = null; call(''); board();
   lineup();
@@ -71,7 +73,7 @@ function home() {
     <p>Down ${drive.deficit}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go. Only a touchdown wins it. Everyone gets this same drive today, and you get one try.</p>
     <div class="row"><button class="main" id="go">${drive.over ? "See today's result" : started ? 'Resume drive' : "Play today's drive"}</button><button id="prac">Practice</button></div>
     <p class="note">New here? Practice is unlimited and doesn't count.</p>`,
-  { go: () => (drive.over ? ending() : next()), prac: practice });
+  { go: drive.over ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
 }
 function practice() { mode = 'practice'; drive = S.newDrive((Math.random() * 4294967296) >>> 0); next(); }
 // Keep our team visible above whatever menu is open.
@@ -96,13 +98,14 @@ function next() {
   lineup();
   const ids = S.offers(drive);
   show('<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}">${art(id)}${S.PLAYS[id].name}<small>${S.PLAYS[id].kind}</small></button>`).join('') + '</div>',
-    Object.fromEntries(ids.map((id, i) => ['p' + i, () => ready(id)])));
+    Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => ready(id), 'pick', i)])));
 }
 function ready(id) {
   choosing = null; play = S.newPlay(drive, id); aim = null;
   sheet.innerHTML = '';
   cam = play.qb.y - 9;
   const first = !store.get('taught');
+  if (drive.down === 4) A.play('fourth');
   call('Tap to snap', first ? 'Then pull back and let go to throw' : S.PLAYS[id].name);
 }
 function tempo() {
@@ -112,9 +115,11 @@ function tempo() {
     <button class="main" id="to" ${d.timeouts ? '' : 'disabled'}>Timeout<small>${d.timeouts ? d.timeouts + ' left' : 'None left'}</small></button>
     <button id="hu">Hurry up<small>Costs ${T.hurry} sec</small></button>
     <button id="sp" ${d.down < 4 ? '' : 'disabled'}>Spike it<small>${T.spike} sec and a down</small></button></div>`,
-  Object.fromEntries([['to', 'timeout'], ['hu', 'hurry'], ['sp', 'spike']].map(([id, how]) => [id, () => {
-    S.restart(d, how); save(); if (d.over) record(); next();
-  }])));
+  Object.fromEntries([['to', 'timeout'], ['hu', 'hurry'], ['sp', 'spike']].map(([id, how]) => [id, cue(() => {
+    S.restart(d, how); save();
+    if (d.over) { record(); A.play('horn'); }
+    next();
+  }, how)])));
 }
 const ICON = { td: '🏈', first: '🟩', gain: '🟨', inc: '⬜', spike: '🕐', sack: '🟥', int: '❌' };
 function shareText() {
@@ -125,6 +130,7 @@ function shareText() {
 function ending() {
   play = null; lineup(); board(); call('');
   const won = drive.over === 'td';
+  A.play('tune', drive.plays, won);
   const why = { td: `You drove ${100 - drive.start} yards to beat ${drive.opponent} with ${clock(drive.clock)} left.`, int: 'Intercepted. They take a knee and it\'s over.', downs: 'Turnover on downs. You needed one more play.', clock: 'The clock ran out on you.' }[drive.over];
   const s = store.get('stats');
   const daily = mode === 'daily';
@@ -132,10 +138,10 @@ function ending() {
     (daily && s ? `<div class="row stats"><div><b>${s.played}</b>played</div><div><b>${Math.round(s.wins / s.played * 100)}%</b>won</div><div><b>${s.streak}</b>streak</div><div><b>${s.best}</b>best</div></div>` : '') +
     `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Home</button>'}</div>` +
     (daily ? '<p class="note">A new drive arrives at midnight.</p>' : ''),
-  { prac: practice, hm: home, share: async () => {
+  { prac: cue(practice, 'start'), hm: home, share: cue(async () => {
     try { await navigator.clipboard.writeText(shareText()); $('share').textContent = 'Copied'; }
     catch { sheet.querySelector('pre').textContent = shareText(); $('share').textContent = 'Copy it above'; }
-  } });
+  }, 'copy') });
 }
 function playOver() {
   const r = play.result, from = drive.los, y = Math.round(r.y - from);
@@ -143,6 +149,9 @@ function playOver() {
   store.set('taught', 1);
   aim = null; board();
   const was = drive.plays[drive.plays.length - 1].t;
+  A.play({ td: 'touchdown', int: 'intercept', sack: 'sack', inc: r.why === 'Broken up' ? 'swat' : 'drop', run: r.oob ? 'sideline' : 'tackle' }[r.type]);
+  if (was === 'first') A.play('first', drive.los);
+  if (drive.over === 'clock') A.play('horn');
   const text = { td: 'Touchdown!', int: 'Intercepted!', inc: 'Incomplete', sack: 'Sacked!', run: was === 'first' ? 'First down!' : y > 0 ? '+' + y + ' yards' : y + ' yards' }[r.type];
   call(text, r.why || (r.type === 'run' ? (was === 'first' ? '+' + y + ' yards' : '') + (r.oob ? ' Out of bounds, clock stops' : '') : r.type === 'sack' ? y + ' yards' : ''));
   setTimeout(next, r.type === 'td' ? 2000 : 1300);
@@ -152,7 +161,7 @@ function playOver() {
 const pos = e => ({ x: e.clientX, y: e.clientY });
 cv.addEventListener('pointerdown', e => {
   if (!play || aim) return;
-  if (play.phase === 'set') { S.snap(play); drive.pending = true; save(); call(''); return; }
+  if (play.phase === 'set') { S.snap(play); drive.pending = true; save(); call(''); A.play('snap'); return; }
   if (play.phase === 'live' || play.phase === 'run' || play.phase === 'air') {
     aim = { id: e.pointerId, a: pos(e), b: pos(e) };
     try { cv.setPointerCapture(e.pointerId); } catch { /* fine without */ }
@@ -162,13 +171,13 @@ cv.addEventListener('pointermove', e => {
   if (!aim || e.pointerId !== aim.id) return;
   aim.b = pos(e);
   const dx = aim.b.x - aim.a.x;
-  if (play && play.phase === 'run' && Math.abs(dx) > 28) { S.juke(play, Math.sign(dx)); aim.a = aim.b; }
+  if (play && play.phase === 'run' && Math.abs(dx) > 28) { if (S.juke(play, Math.sign(dx))) A.play('juke'); aim.a = aim.b; }
 });
 cv.addEventListener('pointerup', e => {
   if (!aim || e.pointerId !== aim.id) return;
   aim.b = pos(e);
   const t = target();
-  if (t && play && play.phase === 'live') S.throwTo(play, t.x, t.y);
+  if (t && play && play.phase === 'live') { S.throwTo(play, t.x, t.y); A.play('throw', play.ball.dur); }
   aim = null;
 });
 cv.addEventListener('pointercancel', () => { aim = null; });
@@ -178,6 +187,30 @@ function target() {
   if (d < 14) return null;                       // tiny pull: cancel
   const yd = Math.min(S.TUNE.maxThrow, d / 200 * AIM_GAIN);
   return { x: play.qb.x + dx / d * yd, y: play.qb.y + dy / d * yd };
+}
+
+// ---------- sound ----------
+for (const type of ['pointerdown', 'pointerup', 'keydown', 'click']) addEventListener(type, () => A.unlock(), true);
+document.addEventListener('visibilitychange', () => A.pause(document.hidden));
+let muted = !!store.get('muted');
+function showSound() {
+  A.mute(muted);
+  $('sound').setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
+  $('sound').innerHTML = `<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5z${muted ? 'M7 4h1v1H7zM8 5h1v1H8zM9 6h1v1H9zM10 7h1v1h-1zM10 4h1v1h-1zM9 5h1v1H9zM8 6h1v1H8zM7 7h1v1H7z' : 'M7 4h1v4H7zM9 3h1v6H9z'}"/></svg>`;
+}
+$('sound').onclick = () => { muted = !muted; store.set('muted', muted); showSound(); A.unlock(); A.play('sound'); };
+showSound();
+
+// Sounds that follow the play from frame to frame.
+let heard = { phase: '', notch: 0, second: 0 };
+function listen() {
+  const p = play, t = target(), notch = t ? Math.floor(S.dist(t, p.qb) / 4) : 0;
+  if (notch && notch !== heard.notch) A.play('aim', notch);
+  if (p && p.runner && heard.phase === 'air' && p.phase !== 'air') A.play('catch', p.runner.y);
+  const moving = p && p.phase !== 'set' && p.phase !== 'done', second = moving ? Math.ceil(drive.clock - p.t) : 0;
+  if (second > 0 && second <= 15 && second !== heard.second) A.play('tick', second);
+  A.crowd(!p ? 0 : 0.35 + 0.65 * (Math.max(0, Math.min(100, moving && p.ball ? p.ball.y : p.los)) / 100) ** 2);
+  heard = { phase: p ? p.phase : '', notch, second };
 }
 
 // ---------- drawing ----------
@@ -288,10 +321,12 @@ function tick(ms) {
   if (play && play.phase !== 'done') {
     acc += dt * (target() ? AIM_SLOW : 1);
     while (acc >= S.STEP && play.phase !== 'done') { S.step(play); acc -= S.STEP; }
+    listen();
     board();
     if (play.phase === 'run' && play.t < 99 && !play.told) { play.told = 1; if (!store.get('taught')) call('', 'Swipe left or right to juke', 1200); }
     if (play.phase === 'done') playOver();
   }
+  if (!play) listen();
   if (play) {
     const focus = play.phase === 'air' || play.runner ? play.ball.y : 0;
     const want = Math.max(play.qb.y - 9, focus - BH / PX * 0.5);

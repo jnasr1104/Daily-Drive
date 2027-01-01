@@ -152,18 +152,23 @@ function next() {
   setMenu(false);
   play = null; call(''); board();
   if (drive.over) return ending();
-  if (drive.running && S.outOfTime(drive)) { S.restart(drive); save(); record(); A.play('horn'); return ending(); }
   lineup();
-  const T = S.TUNE, going = drive.running, off = S.canLineUp(drive) ? '' : 'disabled';
-  // Picking a play while the clock is going costs the time it takes to line up.
-  const choose = (fn, ...sound) => cue(() => { if (going) { S.restart(drive); save(); board(); } fn(); }, ...(going ? ['hurry'] : sound));
-  const stop = how => cue(() => { S.restart(drive, how); save(); next(); }, how);
+  const going = drive.running, stop = how => cue(() => { S.stopClock(drive, how); save(); next(); }, how);
   const ids = S.offers(drive);
-  show((going ? `<p class="clocknote">${off ? 'Not enough time to line up. Stop the clock.' : `Clock is running: next play costs ${T.runoff} sec`}</p>` : '') +
-    '<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}" ${off}>${art(id)}${(S.RUNS[id] || S.PLAYS[id]).name}<small>${S.RUNS[id] ? 'Run' : S.PLAYS[id].kind + ' pass'}</small></button>`).join('') + '</div>' +
-    (S.canKick(drive) ? `<div class="row"><button class="main" id="kick" ${off}>Kick a ${S.kickYards(drive)} yard field goal<small>Make it and you win</small></button></div>` : '') +
-    (going ? `<div class="row"><button id="to" ${drive.timeouts ? '' : 'disabled'}>Timeout<small>${drive.timeouts ? drive.timeouts + ' left' : 'None left'}</small></button><button id="sp" ${S.canSpike(drive) ? '' : 'disabled'}>Spike it<small>${T.spike} sec and a down</small></button></div>` : ''),
-    { ...Object.fromEntries(ids.map((id, i) => ['p' + i, choose(() => ready(id), 'pick', i)])), kick: choose(lineUpKick, 'pick', 2), to: stop('timeout'), sp: stop('spike') });
+  show((going ? '<p class="clocknote">The clock is running until you snap</p>' : '') +
+    '<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}">${art(id)}${(S.RUNS[id] || S.PLAYS[id]).name}<small>${S.RUNS[id] ? 'Run' : S.PLAYS[id].kind + ' pass'}</small></button>`).join('') + '</div>' +
+    (S.canKick(drive) ? `<div class="row"><button class="main" id="kick">Kick a ${S.kickYards(drive)} yard field goal<small>Make it and you win</small></button></div>` : '') +
+    (going ? `<div class="row"><button id="to" ${drive.timeouts ? '' : 'disabled'}>Timeout<small>${drive.timeouts ? drive.timeouts + ' left' : 'None left'}</small></button><button id="sp" ${S.canSpike(drive) ? '' : 'disabled'}>Spike it<small>Costs a down</small></button></div>` : ''),
+    { ...Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => ready(id), 'pick', i)])), kick: cue(lineUpKick, 'pick', 2), to: stop('timeout'), sp: stop('spike') });
+}
+// The clock between plays, in real time. It waits while you're on the main menu or away from the page.
+function runClock(dt) {
+  if (!drive.running || drive.over || $('game').classList.contains('menu') || (play && !['set', 'aim', 'done'].includes(play.phase))) return;
+  const was = Math.ceil(drive.clock), out = S.tick(drive, dt);
+  if (Math.ceil(drive.clock) !== was) { save(); board(); if ($('sp')) $('sp').disabled = !S.canSpike(drive); }
+  if (!out) return;
+  save(); record(); board(); A.play('horn');
+  if (!play || play.phase !== 'done') next();                 // otherwise the next screen is already on its way
 }
 function ready(id) {
   choosing = null; play = S.newPlay(drive, id); aim = null;
@@ -233,7 +238,13 @@ function playOver() {
   if (was === 'first') A.play('first', drive.los);
   if (drive.over === 'clock') A.play('horn');
   const text = { fg: 'It\'s good!', miss: 'No good', td: 'Touchdown!', int: 'Intercepted!', inc: 'Incomplete', sack: 'Sacked!', run: was === 'first' ? 'First down!' : y > 0 ? '+' + y + ' yards' : y ? y + ' yards' : 'No gain' }[r.type];
-  call(text, r.why || (r.type === 'run' ? (was === 'first' ? '+' + y + ' yards' : '') + (r.oob ? ' Out of bounds, clock stops' : '') : r.type === 'sack' ? y + ' yards' : ''));
+  const first = was === 'first' ? '+' + y + ' yards. ' : '', tips = store.get('tips') || 0;
+  let sub = r.why || '';
+  if (r.type === 'inc') sub += '. Clock stops';
+  else if (r.type === 'sack') sub = y + ' yards';
+  else if (r.type === 'run' && r.oob) sub = first + 'Out of bounds, clock stops';
+  else if (r.type === 'run') { sub = first + (tips < 3 ? 'Tip: run out of bounds to stop the clock' : 'Clock is running'); store.set('tips', tips + 1); }
+  call(text, sub);
   setTimeout(next, r.type === 'td' || play.kick ? 2000 : 1300);
 }
 
@@ -242,12 +253,12 @@ const pos = e => ({ x: e.clientX, y: e.clientY });
 cv.addEventListener('pointerdown', e => {
   if (!play || aim) return;
   if (play.kick) {
-    if (play.phase === 'aim') { drive.pending = 'kick'; save(); A.play('tap'); S.tapKick(play); call('Tap to kick', 'Stop the bar past the white line'); }
+    if (play.phase === 'aim') { drive.pending = 'kick'; drive.running = false; save(); A.play('tap'); S.tapKick(play); call('Tap to kick', 'Stop the bar past the white line'); }
     else if (play.phase === 'power') { S.tapKick(play); A.play('kick'); call(''); }
     return;
   }
   if (play.phase === 'set') {
-    S.snap(play); drive.pending = true; save(); call(''); A.play('snap');
+    S.snap(play); drive.pending = true; drive.running = false; save(); call(''); A.play('snap');
     if (!play.rush) return;                       // on a run, the tap that snaps can also steer
   }
   if (play.phase === 'live' || play.phase === 'run' || play.phase === 'air') {
@@ -272,7 +283,8 @@ cv.addEventListener('pointercancel', () => { aim = null; if (play) play.steer = 
 const carrying = () => play && !play.kick && (play.rush ? ['live', 'run'].includes(play.phase) : play.phase === 'run');
 function steerTo(p) {
   const r = cv.getBoundingClientRect();
-  play.steer = ((p.x - r.left) / r.width * BW - MARGIN) / PX;
+  const x = ((p.x - r.left) / r.width * BW - MARGIN) / PX;
+  play.steer = x < 2 ? -9 : x > S.WIDTH - 2 ? S.WIDTH + 9 : x;      // near the edge means run out of bounds
 }
 // Arrow keys steer too.
 for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
@@ -307,7 +319,8 @@ function listen() {
   if (notch && notch !== heard.notch) A.play('aim', notch);
   if (p && p.runner && heard.phase === 'air' && p.phase !== 'air') A.play('catch', p.runner.y);
   if (p && p.rush && heard.phase === 'live' && p.phase === 'run') A.play('handoff');
-  const moving = p && !['set', 'aim', 'power', 'done'].includes(p.phase), second = moving ? Math.ceil(drive.clock - p.t) : 0;
+  const moving = p && !['set', 'aim', 'power', 'done'].includes(p.phase), ticking = drive.running && !$('game').classList.contains('menu');
+  const second = moving ? Math.ceil(drive.clock - p.t) : ticking ? Math.ceil(drive.clock) : 0;
   if (second > 0 && second <= 15 && second !== heard.second) A.play('tick', second);
   heard = { phase: p ? p.phase : '', notch, second };
 }
@@ -462,8 +475,15 @@ function pigskin(x, y) {
 }
 function ring(x, y, c) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.ellipse(sx(x) + .5, sy(y) + .5, 9, 6, 0, 0, 7); g.stroke(); rect(c, sx(x), sy(y), 1, 1); }
 
+// While someone is running, mark the out of bounds strips. The one he's heading for lights up.
+function sidelines() {
+  if (!carrying()) return;
+  const to = play.out ? (play.runner.x < 18 ? -9 : 45) : play.steer, R = sx(S.WIDTH), top = Math.max(0, sy(110));
+  rect(to !== null && to < 0 ? '#ffd23f' : 'rgba(247,247,242,.45)', 0, top, sx(0), BH);
+  rect(to !== null && to > S.WIDTH ? '#ffd23f' : 'rgba(247,247,242,.45)', R, top, BW - R, BH);
+}
 function draw() {
-  field();
+  field(); sidelines();
   const s = play || choosing;
   if (!s) return;
   if (!drive.over || play) {
@@ -528,6 +548,7 @@ function drawKick(s) {
 
 function tick(ms) {
   const dt = Math.min(0.05, (ms - last) / 1000); last = ms; frame++;
+  runClock(dt);
   if (play && play.phase !== 'done') {
     if (aim && carrying()) steerTo(aim.b);
     acc += dt * (target() ? AIM_SLOW : 1);

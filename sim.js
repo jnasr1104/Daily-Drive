@@ -10,7 +10,7 @@
     manLag: 0.37, reactDelay: 0.33, ballSpeed: 29, maxThrow: 48,
     rushSpeed: 5.4, shedMin: 3.7, shedMax: 5.6,
     catchRadius: 2.2, breakup: 0.45,
-    runoff: 12, spike: 4,                                  // seconds lost after a tackle in bounds, or to spike it
+    spike: 2,                                              // seconds it takes to spike the ball
     // running plays
     backSpeed: 7, cut: 6.2, turn: 22, cutCost: 0.8,                      // turn: how sharply tacklers can change direction
     // after a catch: how fast receivers cut, how quickly they plant and go, and the speed a cut costs them
@@ -93,7 +93,7 @@
     const los = GOAL - yards, extra = r() * 18, timeouts = 1 + Math.floor(r() * 3), deficit = Math.floor(r() * 7);   // 0 is a tie game
     return {
       seed, los, start: los, first: los + 10, down: 1,
-      clock: Math.round(yards * 0.85 + 19 + extra - (deficit <= 2 ? 22 : 0)),   // less time when a field goal is enough
+      clock: Math.round(yards * 0.85 - 5 + extra - (deficit <= 2 ? 16 : 0)),   // less time when a field goal is enough
       timeouts, deficit, opponent: pick(r, TEAMS),
       plays: [], over: null, running: false, pending: false,
     };
@@ -116,7 +116,7 @@
   // Apply a finished play to the drive.
   function applyPlay(d, res) {
     d.pending = false;
-    d.clock = Math.max(0, Math.round(d.clock - res.time));
+    d.clock = Math.max(0, d.clock - res.time);
     const gain = Math.round(res.y - d.los);
     d.running = false;
     if (res.type === 'td') {
@@ -143,20 +143,22 @@
     if (d.down > 4) d.over = 'downs';
     else if (d.clock <= 0) d.over = 'clock';
   }
-  // After a play that ends in bounds the clock keeps running: time comes off unless you call timeout or spike it.
-  function restart(d, how) {
-    if (!d.running) return;
-    d.running = false;
-    if (how === 'timeout' && d.timeouts > 0) { d.timeouts--; return; }
-    if (how === 'spike' && d.down < 4) { d.clock -= TUNE.spike; d.down++; d.plays.push({ t: 'spike', g: 0 }); }
-    else d.clock -= TUNE.runoff;
-    if (d.clock <= 0) { d.clock = 0; d.over = 'clock'; }
+  // After a play that ends in bounds (or a sack) the clock keeps running until the next snap,
+  // unless you call timeout or spike the ball. Incomplete passes and going out of bounds stop it.
+  function tick(d, seconds) {                                // returns true when time runs out
+    if (!d.running || d.over) return false;
+    d.clock = Math.max(0, d.clock - seconds);
+    if (d.clock > 0) return false;
+    d.running = false; d.over = 'clock';
+    return true;
   }
-
-  // Is there time to run another play while the clock is going? And is there any way to stop it?
-  const canLineUp = d => !d.running || d.clock > TUNE.runoff;
   const canSpike = d => d.running && d.down < 4 && d.clock > TUNE.spike;
-  const outOfTime = d => !canLineUp(d) && !d.timeouts && !canSpike(d);
+  function stopClock(d, how) {
+    if (how === 'timeout' && d.running && d.timeouts > 0) d.timeouts--;
+    else if (how === 'spike' && canSpike(d)) { d.clock -= TUNE.spike; d.down++; d.plays.push({ t: 'spike', g: 0 }); }
+    else return;
+    d.running = false;
+  }
 
   // ---------- one play ----------
   const LOOKS = ['man', 'man', 'zone', 'zone', 'man', 'zone', 'blitz'];
@@ -265,13 +267,20 @@
   }
   // Whoever has the ball always runs forward. s.steer is the x he heads for; cutting hard costs forward speed.
   function carry(s, top, ahead) {
-    const r = s.runner, dt = STEP, to = s.steer === null ? ahead : s.steer;
+    const r = s.runner, dt = STEP, to = s.out ? (r.x < WIDTH / 2 ? -9 : WIDTH + 9) : s.steer === null ? ahead : s.steer;
     const [cut, snap, cost] = s.rush ? [TUNE.cut, 32, TUNE.cutCost] : [TUNE.wrCut, TUNE.wrSnap, TUNE.wrCost];
     const want = Math.max(-cut, Math.min(cut, (to - r.x) * 5)), ease = snap * dt;
     s.vx += Math.max(-ease, Math.min(ease, want - s.vx));
     r.x += s.vx * dt;
     r.y += Math.sqrt(top ** 2 - cost * s.vx ** 2) * dt;
     s.ball.x = r.x; s.ball.y = r.y;
+  }
+  // Crossing the sideline stops the clock. He takes one more step out, but the ball is spotted where he crossed.
+  function wentOut(s) {
+    const r = s.runner;
+    if (!s.out && (r.x <= 0 || r.x >= WIDTH)) s.out = r.y;
+    if (s.out && (r.x <= -1 || r.x >= WIDTH + 1)) finish(s, 'run', s.out, { oob: true });
+    return !!s.out;
   }
   // Tacklers chase with momentum, so a sharp cut can leave them behind.
   function chase(s, p, r, top, speed) {
@@ -317,9 +326,8 @@
     if (s.phase !== 'run') return;
     const faking = s.rush.fake && s.t < s.rush.delay + 0.35;
     carry(s, T.backSpeed, faking ? 18 - s.rush.side * 3 : b.y < s.los + 1 ? s.hole : b.x);
-    if (b.y >= GOAL) finish(s, 'td', GOAL);
-    else if (b.x <= 0 || b.x >= WIDTH) finish(s, 'run', b.y, { oob: true });
-    else if (s.df.some(p => dist(p, b) < (blocked.has(p) ? 0.75 : 1))) finish(s, 'run', b.y);
+    if (!s.out && b.y >= GOAL) finish(s, 'td', GOAL);
+    else if (!wentOut(s) && s.df.some(p => dist(p, b) < (blocked.has(p) ? 0.75 : 1))) finish(s, 'run', b.y);
   }
 
   function step(s) {
@@ -379,9 +387,8 @@
     } else if (s.phase === 'run') {
       const r = s.runner;
       carry(s, T.runSpeed, r.x);
-      if (r.y >= GOAL) finish(s, 'td', GOAL);
-      else if (r.x <= 0 || r.x >= WIDTH) finish(s, 'run', r.y, { oob: true });
-      else if (s.df.some(p => dist(p, r) < 1)) finish(s, 'run', r.y);
+      if (!s.out && r.y >= GOAL) finish(s, 'td', GOAL);
+      else if (!wentOut(s) && s.df.some(p => dist(p, r) < 1)) finish(s, 'run', r.y);
     }
   }
 
@@ -404,6 +411,6 @@
     if (w.y >= GOAL) finish(s, 'td', GOAL);
   }
 
-  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, restart, canLineUp, canSpike, outOfTime, newPlay, snap, throwTo, step, dist };
+  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, tick, stopClock, canSpike, newPlay, snap, throwTo, step, dist };
   if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

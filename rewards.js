@@ -1,7 +1,7 @@
 // Daily Drive: coins, goals and uniforms. Rewards only change how the team looks, never how it plays,
 // so everyone still gets the same daily drive.
 (root => {
-  const PAY = { play: 20, win: 100, streakDay: 10, streakMax: 100, practice: 25 };
+  const PAY = { play: 20, win: 50, streakDay: 10, streakMax: 100, practice: 10 };
 
   // Uniform colors. H helmet, S helmet stripe, J jersey, W number, P pants.
   const KITS = [

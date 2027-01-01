@@ -2,6 +2,8 @@
 
 A retro pixel football game for phones. Everyone gets the same late-game drive each day and one try to score.
 
+Play the latest version: https://jnasr1104.github.io/Daily-Drive/ (updates by itself a few minutes after each merge into `main`)
+
 ## Play it on your computer
 
 With [Python](https://www.python.org/downloads/) installed, run this in the project folder:

@@ -1,0 +1,32 @@
+# Publishes the game and its "What changed" panel to GitHub Pages after every update to main.
+# One-time setup on GitHub: Settings > Pages > Source > GitHub Actions.
+name: Publish game
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the panel is built from the full history
+      - name: Check the game code
+        run: |
+          node --check sim.js
+          node --check ui.js
+          node tools/balance.js decent 50
+      - run: node tools/preview/build.js _site
+      - uses: actions/upload-pages-artifact@v5
+      - id: deploy
+        uses: actions/deploy-pages@v5

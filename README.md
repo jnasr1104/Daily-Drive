@@ -18,6 +18,7 @@ Then open http://localhost:8123 in a browser.
 |---|---|
 | `sim.js` | Rules, plays, defenses and difficulty. The `TUNE` block near the top holds the difficulty settings. |
 | `ui.js` | Drawing, touch controls, menus and saving |
+| `sound.js` | Sound effects, all made in code. Loudness settings are at the top. |
 | `style.css`, `index.html` | Page layout and colors |
 | `tools/balance.js` | Bots that play hundreds of drives to check difficulty: `node tools/balance.js` |
 | `tools/preview/` | Builds the hosted preview: the game on `main` plus a list of what changed |

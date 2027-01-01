@@ -9,6 +9,7 @@
     wrSpeed: 7.2, runSpeed: 6.9, cbSpeed: 6.7, zoneSpeed: 6.1, pursuit: 7.25,
     manLag: 0.37, reactDelay: 0.33, ballSpeed: 29, maxThrow: 48,
     rushSpeed: 5.4, shedMin: 4.5, shedMax: 6.6, blitzShed: 3.5,             // seconds the line holds a pass rusher
+    burst: 1.3,                                            // once the ball is thrown, the closest receiver speeds up this much to get to it
     catchRadius: 2.2, breakup: 0.45,
     spike: 2, lineUp: 3,                                   // seconds it takes to spike the ball, or to line up for a play while the clock runs
     clutch: 10,                                            // in the last seconds, only time you spend yourself comes off the clock
@@ -347,7 +348,7 @@
       if (w === s.runner) continue;
       w.hist.push({ x: w.x, y: w.y });
       if (s.phase === 'run') continue;
-      if (s.phase === 'air' && w === s.target && dist(w, s.ball.to) < 6.5) { move(w, s.ball.to.x, s.ball.to.y, T.wrSpeed, dt); continue; }
+      if (s.phase === 'air' && w === s.target) { move(w, s.ball.to.x, s.ball.to.y, T.wrSpeed * T.burst, dt); continue; }
       const g = w.path[w.leg];
       if (g && move(w, g.x, g.y, T.wrSpeed, dt)) w.leg++;
     }

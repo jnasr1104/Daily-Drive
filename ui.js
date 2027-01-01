@@ -79,7 +79,7 @@ function frameTeam() { if (!play) cam = Math.min(drive.los, 96) - 9 - sheet.offs
 function lineup() { choosing = S.newPlay(drive, 'verts'); }
 
 function art(id) {
-  const col = ['#ffd23f', '#ff8a75', '#fff3dc', '#9be7ff'];
+  const col = ['#ffd23f', '#ff8a75', '#f7f7f2', '#9be7ff'];
   const X = x => x * 2.6 + 3, Y = y => 74 - y * 2.7;
   return `<svg viewBox="0 0 100 82" aria-hidden="true"><path d="M0 74H100" stroke="#fff" opacity=".4"/>` + S.STARTS.map((x, i) => {
     const r = S.PLAYS[id].routes[i], side = x < 18 ? 1 : -1;
@@ -193,8 +193,8 @@ const rect = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
 const BODY = ['..HHSHH..', '.HHHSHHH.', '.HHHSHHH.', '..HHHHH..', '.JJJJJJJ.', 'KJJWWWJJK', 'KJJJWJJJK', '..JJJJJ..', '..PPPPP..'];
 const LEGS = [['..PP.PP..', '..PP.PP..', '..BB.BB..'], ['..PP.PP..', '.PP..BB..', '.BB......'], ['..PP.PP..', '..BB..PP.', '......BB.']];
 const KIT = {
-  us: { H: '#ff5a45', S: '#fff3dc', J: '#fff3dc', W: '#ff5a45', K: '#a86a45', P: '#ff5a45', B: '#220b1f' },
-  them: { H: '#35142f', S: '#9be7ff', J: '#5b2a86', W: '#9be7ff', K: '#7c4a30', P: '#d8d3e6', B: '#220b1f' },
+  us: { H: '#e02d27', S: '#f7f7f2', J: '#f7f7f2', W: '#e02d27', K: '#a86a45', P: '#e02d27', B: '#101114' },
+  them: { H: '#16203a', S: '#ffffff', J: '#2257c9', W: '#ffffff', K: '#7c4a30', P: '#d8d3e6', B: '#101114' },
 };
 const sprites = {};
 for (const team in KIT) sprites[team] = LEGS.map(l => {
@@ -207,7 +207,7 @@ const FONT = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7
 function num(n, x, y) {
   [...String(n)].forEach((c, k) => FONT[c].forEach((bits, r) => { for (let b = 0; b < 3; b++) if (bits & (4 >> b)) rect('rgba(255,255,255,.55)', x + k * 8 + b * 2, y + r * 2, 2, 2); }));
 }
-const crowd = Array.from({ length: 900 }, (_, i) => { const r = S.rng(i + 5); return [Math.floor(r() * BW), Math.floor(r() * 110), ['#ff5a45', '#fff3dc', '#ffd23f', '#5b2a86', '#a86a45', '#9be7ff'][Math.floor(r() * 6)], r()]; });
+const crowd = Array.from({ length: 900 }, (_, i) => { const r = S.rng(i + 5); return [Math.floor(r() * BW), Math.floor(r() * 110), ['#e02d27', '#f7f7f2', '#ffd23f', '#2257c9', '#a86a45', '#9be7ff'][Math.floor(r() * 6)], r()]; });
 
 function field() {
   rect('#2a6d35', 0, 0, BW, BH);
@@ -216,18 +216,18 @@ function field() {
   for (let y = 0; y <= 100; y += 5) rect('rgba(255,255,255,.5)', L, sy(y), W, 1);
   for (let y = 1; y < 100; y++) if (y % 5) { rect('rgba(255,255,255,.4)', sx(12), sy(y), 2, 1); rect('rgba(255,255,255,.4)', sx(24), sy(y), 2, 1); }
   for (let y = 10; y < 100; y += 10) { const n = y > 50 ? 100 - y : y; num(n, sx(1.2), sy(y) - 5); num(n, sx(32), sy(y) - 5); }
-  for (const [y, c, c2] of [[100, '#ff5a45', '#e84936'], [-10, '#5b2a86', '#4d2273']]) {
+  for (const [y, c, c2] of [[100, '#e02d27', '#c92520'], [-10, '#2257c9', '#1b48ab']]) {
     rect(c, L, sy(y + 10), W, 50);
     for (let a = 0; a < 18; a++) for (let b = 0; b < 5; b++) if ((a + b) & 1) rect(c2, L + a * 10, sy(y + 10) + b * 10, 10, 10);
   }
-  rect('#fff3dc', L - 2, sy(110), 2, 600); rect('#fff3dc', L + W, sy(110), 2, 600);
-  rect('#fff3dc', L, sy(100) - 1, W, 2); rect('#fff3dc', L - 2, sy(110) - 2, W + 4, 2);
+  rect('#f7f7f2', L - 2, sy(110), 2, 600); rect('#f7f7f2', L + W, sy(110), 2, 600);
+  rect('#f7f7f2', L, sy(100) - 1, W, 2); rect('#f7f7f2', L - 2, sy(110) - 2, W + 4, 2);
   const top = sy(112);
   if (top > 0) {
-    rect('#220b1f', 0, top - 400, BW, 400);
+    rect('#101114', 0, top - 400, BW, 400);
     const jump = drive && drive.over === 'td';
     for (const [x, y, c, p] of crowd) rect(c, x, top - 6 - y - (jump && Math.sin(frame / 6 + p * 9) > 0 ? 2 : 0), 3, 3);
-    rect('#35142f', 0, top - 4, BW, 4);
+    rect('#16203a', 0, top - 4, BW, 4);
   }
   rect('#ffd23f', sx(18) - 1, sy(110) - 8, 2, 10); rect('#ffd23f', sx(18) - 16, sy(110) - 9, 32, 2);
   rect('#ffd23f', sx(18) - 16, sy(110) - 30, 2, 22); rect('#ffd23f', sx(18) + 14, sy(110) - 30, 2, 22);
@@ -239,7 +239,7 @@ function man(p, team, moving, i) {
   g.drawImage(sprites[team][f], x - 4, y - 11);
   if (p.stun > 0) { rect('#ffd23f', x - 3 + (frame >> 2) % 5, y - 15, 2, 2); }
 }
-function pigskin(x, y) { rect('#220b1f', x - 3, y - 2, 6, 4); rect('#8a4b22', x - 2, y - 2, 5, 3); rect('#fff3dc', x - 1, y - 2, 2, 1); }
+function pigskin(x, y) { rect('#101114', x - 3, y - 2, 6, 4); rect('#8a4b22', x - 2, y - 2, 5, 3); rect('#f7f7f2', x - 1, y - 2, 2, 1); }
 function ring(x, y, c) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.ellipse(sx(x) + .5, sy(y) + .5, 9, 6, 0, 0, 7); g.stroke(); rect(c, sx(x), sy(y), 1, 1); }
 
 function draw() {
@@ -251,7 +251,7 @@ function draw() {
     if (drive.first < 100) rect('#ffd23f', sx(0), sy(drive.first), S.WIDTH * PX, 1);
   }
   if (play && s.phase === 'set') {
-    const cols = ['#ffd23f', '#ffb3a6', '#fff3dc', '#9be7ff'];
+    const cols = ['#ffd23f', '#ffb3a6', '#f7f7f2', '#9be7ff'];
     s.wr.forEach((w, i) => {
       let a = { x: w.x, y: w.y }, left = 32;
       for (const b of w.path) {
@@ -271,7 +271,7 @@ function draw() {
   const t = target();
   if (t) {
     const d = S.dist(t, s.qb), h = (d / S.TUNE.ballSpeed) ** 2 * 2.6 + 1;
-    for (let k = 1; k < 16; k++) { const u = k / 16; rect('#fff3dc', sx(s.qb.x + (t.x - s.qb.x) * u), sy(s.qb.y + (t.y - s.qb.y) * u + Math.sin(u * Math.PI) * h), 2, 2); }
+    for (let k = 1; k < 16; k++) { const u = k / 16; rect('#f7f7f2', sx(s.qb.x + (t.x - s.qb.x) * u), sy(s.qb.y + (t.y - s.qb.y) * u + Math.sin(u * Math.PI) * h), 2, 2); }
     ring(t.x, t.y, '#ffd23f');
   }
   if (s.ball && s.phase === 'air') {

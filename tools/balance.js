@@ -58,9 +58,9 @@ function drive(seed, bot, log) {
     else if (s.result.type === 'run') { log.gain += s.result.y - d.los; }
     if (s.result.type === 'td') { const k = s.look + (100 - d.los > 30 ? ' long' : ' short'); log.tds[k] = (log.tds[k] || 0) + 1; }
     S.applyPlay(d, s.result);
-    if (d.running && !d.over) S.restart(d, d.timeouts ? 'timeout' : 'hurry');
+    if (d.running && !d.over) S.restart(d, d.timeouts ? 'timeout' : d.clock <= S.TUNE.runoff && S.canSpike(d) ? 'spike' : 'run');
   }
-  const w = d.deficit <= 3 ? 'kickDays' : 'tdDays';
+  const w = d.deficit <= 2 ? 'kickDays' : 'tdDays';
   log[w] = log[w] || [0, 0]; log[w][1]++; if (d.over === 'td' || d.over === 'fg') log[w][0]++;
   log.over[d.over] = (log.over[d.over] || 0) + 1;
   log.n += d.plays.length;
@@ -77,5 +77,5 @@ for (const [name, bot] of Object.entries(bots)) {
   const N = +count || 400;
   for (let i = 0; i < N; i++) drive(i * 7919 + 1, bot, log);
   const pct = (a, b) => Math.round(a / (b || 1) * 100) + '%', R = log.runs, P = log.plays;
-  console.log(`${name}: wins ${pct((log.over.td || 0) + (log.over.fg || 0), N)}, ties ${pct(log.over.tie || 0, N)} | down 1-3: ${pct(...log.kickDays)}, down 4-6: ${pct(...log.tdDays)} | ${(log.n / N).toFixed(1)} plays | runs ${(R.y / R.n).toFixed(1)} yd, stuffed ${pct(R.stuffed, R.n)}, 15+ ${pct(R.big, R.n)} | kicks good ${pct(P.fg || 0, (P.fg || 0) + (P.miss || 0))} | ends ${JSON.stringify(log.over)}`);
+  console.log(`${name}: wins ${pct((log.over.td || 0) + (log.over.fg || 0), N)} | tied or down 1-2: ${pct(...log.kickDays)}, down 3-6: ${pct(...log.tdDays)} | ${(log.n / N).toFixed(1)} plays | runs ${(R.y / R.n).toFixed(1)} yd, stuffed ${pct(R.stuffed, R.n)}, 15+ ${pct(R.big, R.n)} | kicks good ${pct(P.fg || 0, (P.fg || 0) + (P.miss || 0))} | ends ${JSON.stringify(log.over)}`);
 }

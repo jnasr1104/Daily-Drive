@@ -9,11 +9,12 @@
     wrSpeed: 7.2, runSpeed: 6.9, cbSpeed: 6.7, zoneSpeed: 6.1, pursuit: 7.25,
     manLag: 0.37, reactDelay: 0.33, ballSpeed: 29, maxThrow: 48,
     rushSpeed: 5.4, shedMin: 3.7, shedMax: 5.6,
-    catchRadius: 2.2, breakup: 0.45, hurry: 12, spike: 4,
+    catchRadius: 2.2, breakup: 0.45,
+    runoff: 12, spike: 4,                                  // seconds lost after a tackle in bounds, or to spike it
     // running plays
     backSpeed: 7, cut: 6.2, lineHold: 2.4, blockHold: 2.2, read: 0.85, chase: 6, chaseLine: 4.8,
     // field goals: aim swings this many degrees each way, in this many seconds
-    swing: 14, swingTime: 1.9, powerTime: 1.7, maxKick: 58,
+    swing: 14, swingTime: 1.9, powerTime: 1.7,
   };
 
   function rng(seed) {
@@ -70,10 +71,10 @@
   function newDrive(seed) {
     const r = rng(seed);
     const yards = 55 + Math.floor(r() * 26);
-    const los = GOAL - yards, extra = r() * 18, timeouts = 1 + Math.floor(r() * 3), deficit = 1 + Math.floor(r() * 6);
+    const los = GOAL - yards, extra = r() * 18, timeouts = 1 + Math.floor(r() * 3), deficit = Math.floor(r() * 7);   // 0 is a tie game
     return {
       seed, los, start: los, first: los + 10, down: 1,
-      clock: Math.round(yards * 0.85 + 13 + extra - (deficit <= 3 ? 8 : 0)),   // less time when a field goal is enough
+      clock: Math.round(yards * 0.85 + 13 + extra - (deficit <= 2 ? 22 : 0)),   // less time when a field goal is enough
       timeouts, deficit, opponent: pick(r, TEAMS),
       plays: [], over: null, running: false, pending: false,
     };
@@ -83,9 +84,9 @@
     const skip = Math.floor(r() * 3);                       // one run, then two different kinds of pass
     return [pick(r, Object.keys(RUNS)), ...KINDS.filter((_, i) => i !== skip).map(k => pick(r, k))];
   }
-  // A field goal is worth 3, so it's only offered when that ties or wins it.
+  // A field goal is offered past midfield, when its 3 points would win the game.
   const kickYards = d => GOAL - d.los + 17;
-  const canKick = d => !d.over && d.deficit <= 3 && kickYards(d) <= TUNE.maxKick;
+  const canKick = d => !d.over && d.deficit <= 2 && d.los > 50;
 
   // Apply a finished play to the drive.
   function applyPlay(d, res) {
@@ -100,7 +101,7 @@
     }
     if (res.type === 'fg' || res.type === 'miss') {
       d.plays.push({ t: res.type, g: kickYards(d) });
-      d.over = res.type === 'miss' ? 'miss' : d.deficit === 3 ? 'tie' : 'fg';
+      d.over = res.type;
       return;
     }
     if (res.type === 'int') { d.plays.push({ t: 'int', g: 0 }); d.over = 'int'; return; }
@@ -117,15 +118,20 @@
     if (d.down > 4) d.over = 'downs';
     else if (d.clock <= 0) d.over = 'clock';
   }
-  // After a play that ends in bounds, the player chooses how to restart.
+  // After a play that ends in bounds the clock keeps running: time comes off unless you call timeout or spike it.
   function restart(d, how) {
     if (!d.running) return;
     d.running = false;
     if (how === 'timeout' && d.timeouts > 0) { d.timeouts--; return; }
     if (how === 'spike' && d.down < 4) { d.clock -= TUNE.spike; d.down++; d.plays.push({ t: 'spike', g: 0 }); }
-    else d.clock -= TUNE.hurry;
+    else d.clock -= TUNE.runoff;
     if (d.clock <= 0) { d.clock = 0; d.over = 'clock'; }
   }
+
+  // Is there time to run another play while the clock is going? And is there any way to stop it?
+  const canLineUp = d => !d.running || d.clock > TUNE.runoff;
+  const canSpike = d => d.running && d.down < 4 && d.clock > TUNE.spike;
+  const outOfTime = d => !canLineUp(d) && !d.timeouts && !canSpike(d);
 
   // ---------- one play ----------
   const LOOKS = ['man', 'man', 'zone', 'zone', 'man', 'zone', 'blitz'];
@@ -187,7 +193,7 @@
     return s;
   }
   // How hard the kick has to be, from 0 to 1.
-  const needPower = s => Math.max(0.05, (s.yards - 24) / 38);
+  const needPower = s => Math.max(0.05, (s.yards - 24) / 44);
   function tapKick(s) {                                     // first tap sets the aim, second sets the power
     if (s.phase === 'aim') { s.phase = 'power'; s.w = 0; s.power = 0; }
     else if (s.phase === 'power') {
@@ -199,7 +205,7 @@
     if (s.phase === 'aim') { s.w += STEP; s.angle = TUNE.swing * Math.cos(s.w / TUNE.swingTime * 2 * Math.PI); return; }
     if (s.phase === 'power') { s.w += STEP; const u = s.w / TUNE.powerTime % 1; s.power = u < 0.5 ? u * 2 : 2 - u * 2; return; }
     s.t += STEP;
-    const b = s.ball, range = 25 + s.power * 38, a = s.angle * Math.PI / 180;
+    const b = s.ball, range = 25 + s.power * 44, a = s.angle * Math.PI / 180;
     b.gone += 30 * STEP;
     b.x = 18 + Math.tan(a) * b.gone; b.y = s.los - 7 + b.gone;
     b.h = Math.max(0, 36 * b.gone / range * (1 - b.gone / range));
@@ -371,6 +377,6 @@
     if (w.y >= GOAL) finish(s, 'td', GOAL);
   }
 
-  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, restart, newPlay, snap, throwTo, juke, step, dist };
+  root.Sim = { WIDTH, GOAL, BACK, STEP, TUNE, PLAYS, RUNS, STARTS, kickYards, canKick, newKick, tapKick, needPower, rng, mix, route, newDrive, offers, applyPlay, restart, canLineUp, canSpike, outOfTime, newPlay, snap, throwTo, juke, step, dist };
   if (typeof module !== 'undefined') module.exports = root.Sim;
 })(typeof window !== 'undefined' ? window : globalThis);

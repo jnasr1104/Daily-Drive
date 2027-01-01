@@ -3,7 +3,7 @@
 const S = window.Sim, A = window.Sound, R = window.Rewards, $ = id => document.getElementById(id);
 const cv = $('field'), g = cv.getContext('2d'), sheet = $('sheet');
 const PX = 5, MARGIN = 10, BW = S.WIDTH * PX + MARGIN * 2;   // low-res pixel buffer
-const AIM_SLOW = 0.35, AIM_GAIN = 46;                         // slow motion while aiming; yards per 200px pull
+const AIM_GAIN = 46;                                          // yards per 200px pull
 
 // ---------- saving ----------
 const store = {
@@ -473,7 +473,7 @@ function field() {
   rect('#ffd23f', sx(18) - 1, sy(110) - 8, 2, 10); rect('#ffd23f', sx(18) - 16, sy(110) - 9, 32, 2);
   rect('#ffd23f', sx(18) - 16, sy(110) - 30, 2, 22); rect('#ffd23f', sx(18) + 14, sy(110) - 30, 2, 22);
 }
-// Legs turn over with the ground covered, so they match each player's speed on any screen, even in slow motion.
+// Legs turn over with the ground covered, so they match each player's speed on any screen.
 const steps = new WeakMap();
 function stride(p, i) {
   let s = steps.get(p);
@@ -494,15 +494,8 @@ function pigskin(x, y) {
 }
 function ring(x, y, c) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.ellipse(sx(x) + .5, sy(y) + .5, 9, 6, 0, 0, 7); g.stroke(); rect(c, sx(x), sy(y), 1, 1); }
 
-// While someone is running, mark the out of bounds strips. The one he's heading for lights up.
-function sidelines() {
-  if (!carrying()) return;
-  const to = play.out ? (play.runner.x < 18 ? -9 : 45) : play.steer, R = sx(S.WIDTH), top = Math.max(0, sy(110));
-  rect(to !== null && to < 0 ? '#ffd23f' : 'rgba(247,247,242,.45)', 0, top, sx(0), BH);
-  rect(to !== null && to > S.WIDTH ? '#ffd23f' : 'rgba(247,247,242,.45)', R, top, BW - R, BH);
-}
 function draw() {
-  field(); sidelines();
+  field();
   const s = play || choosing;
   if (!s) return;
   if (!drive.over || play) {
@@ -570,7 +563,7 @@ function tick(ms) {
   runClock(dt);
   if (play && play.phase !== 'done') {
     if (aim && carrying()) steerTo(aim.b);
-    acc += dt * (target() ? AIM_SLOW : 1);
+    acc += dt;
     while (acc >= S.STEP && play.phase !== 'done') { S.step(play); acc -= S.STEP; }
     listen();
     board();

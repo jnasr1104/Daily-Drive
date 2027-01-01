@@ -9,13 +9,22 @@ Object.assign(S.TUNE, JSON.parse(tweaks || '{}'));
 function drive(seed, bot, log) {
   const d = S.newDrive(seed), r = S.rng(seed + 99);
   while (!d.over) {
+    if (S.canKick(d) && (S.kickYards(d) < 45 || d.down === 4 || d.clock < 14)) {
+      const k = S.newKick(d), late = () => (r() + r() - 1) * bot.tap;
+      const aimAt = S.TUNE.swingTime * 0.75 + late(), powerAt = S.TUNE.powerTime / 2 + late();
+      while (k.phase === 'aim') { S.step(k); if (k.w >= aimAt) S.tapKick(k); }
+      while (k.phase !== 'done') { S.step(k); if (k.phase === 'power' && k.w >= powerAt) S.tapKick(k); }
+      log.plays[k.result.type] = (log.plays[k.result.type] || 0) + 1;
+      S.applyPlay(d, k.result);
+      continue;
+    }
     const ids = S.offers(d);
     const s = S.newPlay(d, ids[Math.floor(r() * 3)]);
     log.looks[s.look] = (log.looks[s.look] || 0) + 1;
     S.snap(s);
     let guard = 0;
     while (s.phase !== 'done' && guard++ < 3000) {
-      if (s.phase === 'live' && s.t > bot.wait) {
+      if (!s.rush && s.phase === 'live' && s.t > bot.wait) {
         let best = null, bs = -9;
         for (const w of s.wr) {
           const p = w.hist[Math.max(0, w.hist.length - 12)];
@@ -30,30 +39,43 @@ function drive(seed, bot, log) {
           S.throwTo(s, best.x + Math.cos(a) * e, best.y + Math.sin(a) * e);
         }
       }
-      if (s.phase === 'run' && s.df.some(p => S.dist(p, s.runner) < 2)) S.juke(s, s.runner.x < 18 ? 1 : -1);
+      if (s.rush && s.phase === 'run') {                       // head for the widest gap ahead
+        if (bot.steer && guard % bot.steer === 0 && s.rb.y > d.los - 2) {
+          let best = null, room = -1;
+          for (let x = Math.max(1, s.rb.x - 8); x <= Math.min(35, s.rb.x + 8); x += 1) {
+            const at = { x, y: s.rb.y + 2 + Math.abs(x - s.rb.x) * 0.8 };
+            const gap = Math.min(...s.df.map(q => S.dist(q, at))) - Math.abs(x - s.rb.x) * 0.25;
+            if (gap > room) { room = gap; best = x; }
+          }
+          s.steer = best;
+        }
+      } else if (s.phase === 'run' && s.df.some(p => S.dist(p, s.runner) < 2)) S.juke(s, s.runner.x < 18 ? 1 : -1);
       S.step(s);
     }
     if (s.phase !== 'done') throw new Error('play never ended');
     log.plays[s.result.type] = (log.plays[s.result.type] || 0) + 1;
-    if (s.result.type === 'run') { log.gain += s.result.y - d.los; }
+    if (s.rush) { log.runs.n++; log.runs.y += s.result.y - d.los; if (s.result.y - d.los < 1) log.runs.stuffed++; if (s.result.y - d.los > 15) log.runs.big++; }
+    else if (s.result.type === 'run') { log.gain += s.result.y - d.los; }
     if (s.result.type === 'td') { const k = s.look + (100 - d.los > 30 ? ' long' : ' short'); log.tds[k] = (log.tds[k] || 0) + 1; }
     S.applyPlay(d, s.result);
     if (d.running && !d.over) S.restart(d, d.timeouts ? 'timeout' : 'hurry');
   }
+  const w = d.deficit <= 3 ? 'kickDays' : 'tdDays';
+  log[w] = log[w] || [0, 0]; log[w][1]++; if (d.over === 'td' || d.over === 'fg') log[w][0]++;
   log.over[d.over] = (log.over[d.over] || 0) + 1;
   log.n += d.plays.length;
 }
 
 const bots = {
-  beginner: { wait: 1.3, need: 2.5, panic: 2.6, err: 4 },
-  decent: { wait: 1.0, need: 3.5, panic: 2.8, err: 2 },
-  expert: { wait: 0.8, need: 4.5, panic: 3.0, err: 0.5 },
+  beginner: { wait: 1.3, need: 2.5, panic: 2.6, err: 4, steer: 0, tap: 0.16 },
+  decent: { wait: 1.0, need: 3.5, panic: 2.8, err: 2, steer: 18, tap: 0.1 },
+  expert: { wait: 0.8, need: 4.5, panic: 3.0, err: 0.5, steer: 8, tap: 0.06 },
 };
 for (const [name, bot] of Object.entries(bots)) {
   if (only && only !== 'all' && only !== name) continue;
-  const log = { plays: {}, over: {}, looks: {}, tds: {}, gain: 0, n: 0 };
+  const log = { plays: {}, over: {}, looks: {}, tds: {}, gain: 0, n: 0, runs: { n: 0, y: 0, stuffed: 0, big: 0 } };
   const N = +count || 400;
   for (let i = 0; i < N; i++) drive(i * 7919 + 1, bot, log);
-  console.log(name, 'wins', ((log.over.td || 0) / N * 100).toFixed(0) + '%', 'plays/drive', (log.n / N).toFixed(1),
-    'avg catch', (log.gain / (log.plays.run || 1)).toFixed(1), JSON.stringify(log.over), JSON.stringify(log.plays), 'TDs', JSON.stringify(log.tds));
+  const pct = (a, b) => Math.round(a / (b || 1) * 100) + '%', R = log.runs, P = log.plays;
+  console.log(`${name}: wins ${pct((log.over.td || 0) + (log.over.fg || 0), N)}, ties ${pct(log.over.tie || 0, N)} | down 1-3: ${pct(...log.kickDays)}, down 4-6: ${pct(...log.tdDays)} | ${(log.n / N).toFixed(1)} plays | runs ${(R.y / R.n).toFixed(1)} yd, stuffed ${pct(R.stuffed, R.n)}, 15+ ${pct(R.big, R.n)} | kicks good ${pct(P.fg || 0, (P.fg || 0) + (P.miss || 0))} | ends ${JSON.stringify(log.over)}`);
 }

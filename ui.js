@@ -21,18 +21,19 @@ function loadDaily() {
   if (saved && saved.key === key) {
     drive = saved.drive;
     if (drive.pending) {            // closed the game mid-play: that down is used up
-      S.applyPlay(drive, { type: 'inc', y: drive.los, time: 5 });
+      S.applyPlay(drive, { type: drive.pending === 'kick' ? 'miss' : 'inc', y: drive.los, time: 5 });
       save(); if (drive.over) record();
     }
   } else drive = S.newDrive(S.mix(key, 77));
 }
+const didWin = () => drive.over === 'td' || drive.over === 'fg';
 const save = () => { if (mode === 'daily') store.set('drive', { key, drive }); };
 function record() {
   if (mode !== 'daily') return;
   const s = store.get('stats') || { played: 0, wins: 0, streak: 0, best: 0, day: 0 };
   if (s.day === dayNo) return;
-  const won = drive.over === 'td';
-  s.streak = won ? (s.day === dayNo - 1 ? s.streak : 0) + 1 : 0;
+  const won = didWin(), kept = s.day === dayNo - 1 ? s.streak : 0;
+  s.streak = won ? kept + 1 : drive.over === 'tie' ? kept : 0;       // a tie keeps the streak but doesn't add to it
   s.played++; s.wins += won; s.best = Math.max(s.best, s.streak); s.day = dayNo;
   store.set('stats', s);
 }
@@ -49,7 +50,7 @@ function board() {
   $('clock').className = t <= 15 ? 'low' : '';
   $('tos').textContent = drive.timeouts + (drive.timeouts === 1 ? ' timeout' : ' timeouts');
   $('down').textContent = drive.over ? 'Final' : ord(drive.down) + ' & ' + (drive.first >= 100 ? 'Goal' : drive.first - drive.los);
-  $('spot').textContent = drive.over === 'td' ? 'Touchdown' : spot(drive.los);
+  $('spot').textContent = drive.over === 'td' ? 'Touchdown' : drive.over === 'fg' || drive.over === 'tie' ? 'Field goal' : spot(drive.los);
 }
 function call(text, sub, ms) {
   const c = $('call'); c.textContent = text || '';
@@ -70,17 +71,25 @@ function home() {
   lineup();
   const started = drive.plays.length > 0;
   show(`<h1>Daily Drive</h1>
-    <p>Down ${drive.deficit}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go. Only a touchdown wins it. Everyone gets this same drive today, and you get one try.</p>
+    <p>Down ${drive.deficit}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go. ${GOALS()} Everyone gets this same drive today, and you get one try.</p>
     <div class="row"><button class="main" id="go">${drive.over ? "See today's result" : started ? 'Resume drive' : "Play today's drive"}</button><button id="prac">Practice</button></div>
     <p class="note">New here? Practice is unlimited and doesn't count.</p>`,
   { go: drive.over ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
 }
+const GOALS = () => drive.deficit < 3 ? 'A field goal or a touchdown wins it.' : drive.deficit === 3 ? 'A touchdown wins it, and a field goal ties it.' : 'Only a touchdown wins it.';
 function practice() { mode = 'practice'; drive = S.newDrive((Math.random() * 4294967296) >>> 0); next(); }
 // Keep our team visible above whatever menu is open.
 function frameTeam() { if (!play) cam = Math.min(drive.los, 96) - 9 - sheet.offsetHeight / (cv.clientWidth / BW) / PX; }
 function lineup() { choosing = S.newPlay(drive, 'verts'); }
 
 function art(id) {
+  const run = S.RUNS[id];
+  if (run) {
+    const x = 50 + run.hole * 2.6, from = 50 - (Math.sign(run.hole) || 1) * 7;
+    return `<svg viewBox="0 0 100 82" aria-hidden="true"><path d="M0 52H100" stroke="#fff" opacity=".4"/>` +
+      [-2, -1, 0, 1, 2].map(i => `<path d="M${50 + i * 9 - 3} 55h6v6h-6z" fill="#f7f7f2"/>`).join('') +
+      `<path d="M${from} 74Q${x} 68 ${x} 46V16" fill="none" stroke="#ffd23f" stroke-width="3.5"/><path d="M${x - 7} 18L${x} 6L${x + 7} 18z" fill="#ffd23f"/></svg>`;
+  }
   const col = ['#ffd23f', '#ff8a75', '#f7f7f2', '#9be7ff'];
   const X = x => x * 2.6 + 3, Y = y => 74 - y * 2.7;
   return `<svg viewBox="0 0 100 82" aria-hidden="true"><path d="M0 74H100" stroke="#fff" opacity=".4"/>` + S.STARTS.map((x, i) => {
@@ -97,16 +106,23 @@ function next() {
   if (drive.running) return tempo();
   lineup();
   const ids = S.offers(drive);
-  show('<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}">${art(id)}${S.PLAYS[id].name}<small>${S.PLAYS[id].kind}</small></button>`).join('') + '</div>',
-    Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => ready(id), 'pick', i)])));
+  show('<div class="row">' + ids.map((id, i) => `<button class="play" id="p${i}">${art(id)}${(S.RUNS[id] || S.PLAYS[id]).name}<small>${S.RUNS[id] ? 'Run' : S.PLAYS[id].kind + ' pass'}</small></button>`).join('') + '</div>' +
+    (S.canKick(drive) ? `<div class="row"><button class="main" id="kick">Kick a ${S.kickYards(drive)} yard field goal<small>${drive.deficit < 3 ? 'Make it and you win' : 'Make it and you tie'}</small></button></div>` : ''),
+    { ...Object.fromEntries(ids.map((id, i) => ['p' + i, cue(() => ready(id), 'pick', i)])), kick: cue(lineUpKick, 'pick', 2) });
 }
 function ready(id) {
   choosing = null; play = S.newPlay(drive, id); aim = null;
   sheet.innerHTML = '';
   cam = play.qb.y - 9;
-  const first = !store.get('taught');
+  const first = !store.get(play.rush ? 'taughtRun' : 'taught');
   if (drive.down === 4) A.play('fourth');
-  call('Tap to snap', first ? 'Then pull back and let go to throw' : S.PLAYS[id].name);
+  call('Tap to snap', play.rush ? (first ? 'Then hold and slide to steer' : S.RUNS[id].name) : first ? 'Then pull back and let go to throw' : S.PLAYS[id].name);
+}
+function lineUpKick() {
+  choosing = null; play = S.newKick(drive); aim = null;
+  sheet.innerHTML = '';
+  cam = Math.min(play.qb.y - 7, 119 - BH / PX);              // show the posts if they fit
+  call('Tap to aim', play.yards + ' yard field goal');
 }
 function tempo() {
   const T = S.TUNE, d = drive;
@@ -121,20 +137,23 @@ function tempo() {
     next();
   }, how)])));
 }
-const ICON = { td: '🏈', first: '🟩', gain: '🟨', inc: '⬜', spike: '🕐', sack: '🟥', int: '❌' };
+const ICON = { td: '🏈', first: '🟩', gain: '🟨', inc: '⬜', spike: '🕐', sack: '🟥', int: '❌', fg: '🎯', miss: '❌' };
 function shareText() {
   const n = drive.plays.length, yards = drive.los - drive.start;
-  const line = drive.over === 'td' ? `Touchdown in ${n} plays, ${clock(drive.clock)} left` : `Stopped after ${yards} yards`;
+  const kick = drive.plays[n - 1], line = drive.over === 'fg' ? `Won it with a ${kick.g} yard field goal, ${clock(drive.clock)} left`
+    : drive.over === 'tie' ? `Tied it with a ${kick.g} yard field goal` : drive.over === 'miss' ? `Missed a ${kick.g} yard field goal`
+    : drive.over === 'td' ? `Touchdown in ${n} plays, ${clock(drive.clock)} left` : `Stopped after ${yards} yards`;
   return `Daily Drive #${dayNo}\n${line}\n${drive.plays.map(p => ICON[p.t]).join('')}`;
 }
 function ending() {
   play = null; lineup(); board(); call('');
-  const won = drive.over === 'td';
-  A.play('tune', drive.plays, won);
-  const why = { td: `You drove ${100 - drive.start} yards to beat ${drive.opponent} with ${clock(drive.clock)} left.`, int: 'Intercepted. They take a knee and it\'s over.', downs: 'Turnover on downs. You needed one more play.', clock: 'The clock ran out on you.' }[drive.over];
-  const s = store.get('stats');
+  const won = didWin(), tie = drive.over === 'tie', kick = drive.plays[drive.plays.length - 1];
+  A.play('tune', drive.plays, won || tie);
   const daily = mode === 'daily';
-  show(`<h2>${won ? 'Touchdown, you win' : 'Drive over'}</h2><p>${why}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>` +
+  const why = { td: `You drove ${100 - drive.start} yards to beat ${drive.opponent} with ${clock(drive.clock)} left.`, int: 'Intercepted. They take a knee and it\'s over.', downs: 'Turnover on downs. You needed one more play.', clock: 'The clock ran out on you.',
+    fg: `Your ${kick.g} yard field goal beats ${drive.opponent} with ${clock(drive.clock)} left.`, tie: `Your ${kick.g} yard field goal ties ${drive.opponent}. ${daily ? 'You keep your streak, but it doesn\'t grow.' : 'A touchdown would have won it.'}`, miss: `Your ${kick.g} yard field goal missed, and that was your last chance.` }[drive.over];
+  const s = store.get('stats');
+  show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : tie ? 'Tie game' : 'Drive over'}</h2><p>${why}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>` +
     (daily && s ? `<div class="row stats"><div><b>${s.played}</b>played</div><div><b>${Math.round(s.wins / s.played * 100)}%</b>won</div><div><b>${s.streak}</b>streak</div><div><b>${s.best}</b>best</div></div>` : '') +
     `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Home</button>'}</div>` +
     (daily ? '<p class="note">A new drive arrives at midnight.</p>' : ''),
@@ -146,22 +165,31 @@ function ending() {
 function playOver() {
   const r = play.result, from = drive.los, y = Math.round(r.y - from);
   S.applyPlay(drive, r); save(); if (drive.over) record();
-  store.set('taught', 1);
+  if (!play.kick) store.set(play.rush ? 'taughtRun' : 'taught', 1);
   aim = null; board();
   const was = drive.plays[drive.plays.length - 1].t;
-  A.play({ td: 'touchdown', int: 'intercept', sack: 'sack', inc: r.why === 'Broken up' ? 'swat' : 'drop', run: r.oob ? 'sideline' : 'tackle' }[r.type]);
+  A.play({ fg: 'good', miss: 'noGood', td: 'touchdown', int: 'intercept', sack: 'sack', inc: r.why === 'Broken up' ? 'swat' : 'drop', run: r.oob ? 'sideline' : 'tackle' }[r.type]);
   if (was === 'first') A.play('first', drive.los);
   if (drive.over === 'clock') A.play('horn');
-  const text = { td: 'Touchdown!', int: 'Intercepted!', inc: 'Incomplete', sack: 'Sacked!', run: was === 'first' ? 'First down!' : y > 0 ? '+' + y + ' yards' : y + ' yards' }[r.type];
+  const text = { fg: 'It\'s good!', miss: 'No good', td: 'Touchdown!', int: 'Intercepted!', inc: 'Incomplete', sack: 'Sacked!', run: was === 'first' ? 'First down!' : y > 0 ? '+' + y + ' yards' : y ? y + ' yards' : 'No gain' }[r.type];
   call(text, r.why || (r.type === 'run' ? (was === 'first' ? '+' + y + ' yards' : '') + (r.oob ? ' Out of bounds, clock stops' : '') : r.type === 'sack' ? y + ' yards' : ''));
-  setTimeout(next, r.type === 'td' ? 2000 : 1300);
+  setTimeout(next, r.type === 'td' || play.kick ? 2000 : 1300);
 }
 
 // ---------- controls ----------
 const pos = e => ({ x: e.clientX, y: e.clientY });
 cv.addEventListener('pointerdown', e => {
   if (!play || aim) return;
-  if (play.phase === 'set') { S.snap(play); drive.pending = true; save(); call(''); A.play('snap'); return; }
+  if (play.kick) {
+    if (play.phase === 'aim') { drive.pending = 'kick'; save(); A.play('tap'); S.tapKick(play); call('Tap to kick', 'Stop the bar past the white line'); }
+    else if (play.phase === 'power') { S.tapKick(play); A.play('kick'); call(''); }
+    return;
+  }
+  if (play.phase === 'set') {
+    S.snap(play); drive.pending = true; save(); call(''); A.play('snap');
+    if (!play.rush) return;                       // on a run, the tap that snaps can also steer
+  }
+  if (play.rush) { steerTo(e); }
   if (play.phase === 'live' || play.phase === 'run' || play.phase === 'air') {
     aim = { id: e.pointerId, a: pos(e), b: pos(e) };
     try { cv.setPointerCapture(e.pointerId); } catch { /* fine without */ }
@@ -170,19 +198,31 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   if (!aim || e.pointerId !== aim.id) return;
   aim.b = pos(e);
+  if (play && play.rush) return steerTo(e);
   const dx = aim.b.x - aim.a.x;
   if (play && play.phase === 'run' && Math.abs(dx) > 28) { if (S.juke(play, Math.sign(dx))) A.play('juke'); aim.a = aim.b; }
 });
 cv.addEventListener('pointerup', e => {
   if (!aim || e.pointerId !== aim.id) return;
   aim.b = pos(e);
+  if (play && play.rush) play.steer = null;        // let go: run straight ahead
   const t = target();
   if (t && play && play.phase === 'live') { S.throwTo(play, t.x, t.y); A.play('throw', play.ball.dur); }
   aim = null;
 });
-cv.addEventListener('pointercancel', () => { aim = null; });
+cv.addEventListener('pointercancel', () => { aim = null; if (play && play.rush) play.steer = null; });
+// On a run, the back heads for the spot above your finger.
+function steerTo(e) {
+  const r = cv.getBoundingClientRect();
+  play.steer = ((e.clientX - r.left) / r.width * BW - MARGIN) / PX;
+}
+// Arrow keys steer too.
+for (const type of ['keydown', 'keyup']) addEventListener(type, e => {
+  const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (dir && play && play.rush && play.rb) { play.steer = type === 'keydown' ? play.rb.x + dir * 30 : null; e.preventDefault(); }
+});
 function target() {
-  if (!aim || !play || play.phase !== 'live') return null;
+  if (!aim || !play || play.rush || play.phase !== 'live') return null;
   const dx = aim.a.x - aim.b.x, dy = aim.b.y - aim.a.y, d = Math.hypot(dx, dy);
   if (d < 14) return null;                       // tiny pull: cancel
   const yd = Math.min(S.TUNE.maxThrow, d / 200 * AIM_GAIN);
@@ -207,9 +247,9 @@ function listen() {
   const p = play, t = target(), notch = t ? Math.floor(S.dist(t, p.qb) / 4) : 0;
   if (notch && notch !== heard.notch) A.play('aim', notch);
   if (p && p.runner && heard.phase === 'air' && p.phase !== 'air') A.play('catch', p.runner.y);
-  const moving = p && p.phase !== 'set' && p.phase !== 'done', second = moving ? Math.ceil(drive.clock - p.t) : 0;
+  if (p && p.rush && heard.phase === 'live' && p.phase === 'run') A.play('handoff');
+  const moving = p && !['set', 'aim', 'power', 'done'].includes(p.phase), second = moving ? Math.ceil(drive.clock - p.t) : 0;
   if (second > 0 && second <= 15 && second !== heard.second) A.play('tick', second);
-  A.crowd(!p ? 0 : 0.35 + 0.65 * (Math.max(0, Math.min(100, moving && p.ball ? p.ball.y : p.los)) / 100) ** 2);
   heard = { phase: p ? p.phase : '', notch, second };
 }
 
@@ -258,7 +298,7 @@ function field() {
   const top = sy(112);
   if (top > 0) {
     rect('#101114', 0, top - 400, BW, 400);
-    const jump = drive && drive.over === 'td';
+    const jump = drive && (didWin() || drive.over === 'tie');
     for (const [x, y, c, p] of crowd) rect(c, x, top - 6 - y - (jump && Math.sin(frame / 6 + p * 9) > 0 ? 2 : 0), 3, 3);
     rect('#16203a', 0, top - 4, BW, 4);
   }
@@ -283,7 +323,12 @@ function draw() {
     rect('#9be7ff', sx(0), sy(s.los), S.WIDTH * PX, 1);
     if (drive.first < 100) rect('#ffd23f', sx(0), sy(drive.first), S.WIDTH * PX, 1);
   }
-  if (play && s.phase === 'set') {
+  if (play && s.rush && s.phase === 'set') {
+    for (let y = s.rb.y; y < s.los + 12; y += 1) {
+      const k = Math.min(1, (y - s.rb.y) / 7);
+      rect('#ffd23f', sx(s.rb.x + (s.hole - s.rb.x) * k), sy(y), 2, 2);
+    }
+  } else if (play && s.phase === 'set') {
     const cols = ['#ffd23f', '#ffb3a6', '#f7f7f2', '#9be7ff'];
     s.wr.forEach((w, i) => {
       let a = { x: w.x, y: w.y }, left = 32;
@@ -294,13 +339,15 @@ function draw() {
       }
     });
   }
-  const live = s.phase !== 'set' && s.phase !== 'done';
+  const live = !['set', 'aim', 'power', 'done'].includes(s.phase);
   const all = [
     ...s.ol.map((p, i) => [p, 'us', live && s.t < 3, i]), [s.qb, 'us', false, 0],
-    ...s.wr.map((p, i) => [p, 'us', live && (p === s.runner || (s.phase !== 'run' && !!p.path[p.leg])), i]),
+    ...(s.rb ? [[s.rb, 'us', live && !s.kick, 1]] : []),
+    ...s.wr.map((p, i) => [p, 'us', live && (s.rush || p === s.runner || (s.phase !== 'run' && !!p.path[p.leg])), i]),
     ...s.df.map((p, i) => [p, 'them', live && !(p.stun > 0), i]),
   ].sort((a, b) => b[0].y - a[0].y);
   for (const a of all) man(...a);
+  if (s.kick) return drawKick(s);
   const t = target();
   if (t) {
     const d = S.dist(t, s.qb), h = (d / S.TUNE.ballSpeed) ** 2 * 2.6 + 1;
@@ -316,6 +363,22 @@ function draw() {
   else if (s.phase === 'live') pigskin(sx(s.qb.x) + 4, sy(s.qb.y) - 6);
 }
 
+function drawKick(s) {
+  const x0 = 18, y0 = s.los - 7;
+  if (s.phase === 'aim' || s.phase === 'power') {
+    const a = Math.tan(s.angle * Math.PI / 180);
+    for (let k = 2; k < s.yards; k += 2) rect(Math.abs(a * s.yards) < 3 ? '#ffd23f' : '#f7f7f2', sx(x0 + a * k), sy(y0 + k), 2, 2);
+  }
+  if (s.phase === 'power') {
+    const x = sx(18) - 50, y = sy(s.qb.y) + 8, ok = s.power >= S.needPower(s);
+    rect('#101114', x - 2, y - 2, 104, 12); rect(ok ? '#ffd23f' : '#e02d27', x, y, Math.round(s.power * 100), 8);
+    rect('#f7f7f2', x + Math.round(S.needPower(s) * 100), y - 4, 2, 16);
+  }
+  if (!s.ball) return pigskin(sx(x0), sy(y0));
+  rect('rgba(20,10,20,.4)', sx(s.ball.x) - 2, sy(s.ball.y), 4, 2);
+  pigskin(sx(s.ball.x), sy(s.ball.y + s.ball.h));
+}
+
 function tick(ms) {
   const dt = Math.min(0.05, (ms - last) / 1000); last = ms; frame++;
   if (play && play.phase !== 'done') {
@@ -323,11 +386,14 @@ function tick(ms) {
     while (acc >= S.STEP && play.phase !== 'done') { S.step(play); acc -= S.STEP; }
     listen();
     board();
-    if (play.phase === 'run' && play.t < 99 && !play.told) { play.told = 1; if (!store.get('taught')) call('', 'Swipe left or right to juke', 1200); }
+    if (play.phase === 'run' && !play.rush && !play.told) { play.told = 1; if (!store.get('taught')) call('', 'Swipe left or right to juke', 1200); }
     if (play.phase === 'done') playOver();
   }
   if (!play) listen();
-  if (play) {
+  if (play && play.kick) {
+    const want = Math.max(cam, play.ball ? play.ball.y - BH / PX * 0.55 : cam);
+    cam += (Math.min(want, 119 - BH / PX) - cam) * (play.ball ? Math.min(1, dt * 7) : 0);
+  } else if (play) {
     const focus = play.phase === 'air' || play.runner ? play.ball.y : 0;
     const want = Math.max(play.qb.y - 9, focus - BH / PX * 0.5);
     cam += (want - cam) * Math.min(1, dt * 7);

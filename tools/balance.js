@@ -76,9 +76,10 @@ function drive(seed, bot, log) {
     S.applyPlay(d, s.result);
     // gap: seconds a person takes to pick a play and snap it
     if (d.running && !d.over) {
-      S.tick(d, 1.5);                                         // the result shows before you can act
+      S.drain(d, 1.5);                                        // the result shows before you can act
       if (d.clock < 35) S.stopClock(d, d.timeouts ? 'timeout' : d.clock < gap + 5 && d.down < 3 ? 'spike' : '');
-      S.tick(d, gap - 1.5 + S.TUNE.lineUp);
+      S.tick(d, gap - 1.5);
+      S.drain(d, S.TUNE.lineUp);
     }
   }
   const w = d.deficit <= 2 ? 'kickDays' : 'tdDays';

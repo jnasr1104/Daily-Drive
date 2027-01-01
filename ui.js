@@ -50,7 +50,7 @@ const spot = y => y === 50 ? 'Midfield' : y < 50 ? 'Own ' + y : 'Opp ' + (100 - 
 const score = () => drive.deficit ? 'Down ' + drive.deficit : 'Tied';
 function board() {
   const t = drive.clock - (play && play.phase !== 'done' ? play.t : 0);
-  $('score').textContent = score();
+  $('score').textContent = drive.over ? (didWin() ? 'Won' : drive.over === 'tie' ? 'Tied' : 'Lost') : score();
   $('opp').textContent = 'vs ' + drive.opponent;
   $('clock').textContent = clock(t);
   $('clock').className = t <= 15 ? 'low' : '';
@@ -79,6 +79,7 @@ function showMenuButton() {
   $('menu').hidden = !resting || $('game').classList.contains('menu');
 }
 function home() {
+  dress();
   setMenu(true); aim = null;
   mode = 'daily'; loadDaily(); play = null; choosing = null; call(''); board();
   lineup();
@@ -90,20 +91,24 @@ function home() {
     <button class="main wide" id="go">${o ? "View today's results" : started ? "Resume today's drive" : "Start today's Daily Drive"}</button>
     <button class="wide" id="prac">Unlimited practice<small>New drive every time. Each win pays ${R.PAY.practice} coins.</small></button>
     <div class="row"><button id="kits">Uniforms<small>${coins(wallet.coins)}</small></button><button id="goals">Goals<small>${wallet.goals.length} of ${R.GOALS.length} done</small></button></div>`,
-  { kits: uniforms, goals, go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
+  { kits: () => uniforms(), goals, go: o ? ending : cue(next, 'start'), prac: cue(practice, 'start') });
 }
 const coins = n => n === 1 ? '1 coin' : n.toLocaleString() + ' coins';
-function uniforms() {
-  play = null; setMenu(true);
+// Tapping a uniform you don't own shows it on the field first. Nothing is spent until you confirm.
+function uniforms(pick) {
+  const old = sheet.querySelector('.kits'), at = old ? old.scrollTop : 0;
+  play = null; setMenu(true); dress(pick);
   show(`<div class="top"><h2>Uniforms</h2><b>${coins(wallet.coins)}</b></div><div class="kits">` + R.KITS.map(k => {
-    const own = wallet.owned.includes(k.id), on = wallet.kit === k.id, short = k.price - wallet.coins;
-    return `<button id="kit-${k.id}" class="${on ? 'on' : ''}" ${!own && short > 0 ? 'disabled' : ''}><img src="${paint(k)[0].toDataURL()}" alt="">${k.name}<small>${on ? 'Wearing' : own ? 'Wear' : coins(k.price)}</small></button>`;
-  }).join('') + '</div><button class="wide" id="back">Back</button>',
-  { back: home, ...Object.fromEntries(R.KITS.map(k => ['kit-' + k.id, cue(() => {
-    if (!R.buy(wallet, k.id)) return;
-    store.set('rewards', wallet); dress(); const at = sheet.querySelector('.kits').scrollTop; uniforms(); sheet.querySelector('.kits').scrollTop = at;
-  }, wallet.owned.includes(k.id) ? 'tap' : 'unlock')])) });
+    const own = wallet.owned.includes(k.id), on = pick ? pick === k : wallet.kit === k.id, short = k.price - wallet.coins;
+    return `<button id="kit-${k.id}" class="${on ? 'on' : ''}" ${!own && short > 0 ? 'disabled' : ''}><img src="${portrait(k)}" alt="">${k.name}<small>${wallet.kit === k.id ? 'Wearing' : own ? 'Wear' : coins(k.price)}</small></button>`;
+  }).join('') + '</div>' + (pick
+    ? `<p class="confirm"><b>Buy ${pick.name} for ${coins(pick.price)}?</b> You'll have ${coins(wallet.coins - pick.price)} left.</p><div class="row"><button id="cancel">Cancel</button><button class="main" id="buy">Buy uniform</button></div>`
+    : '<button class="wide" id="back">Back</button>'),
+  { back: home, cancel: () => uniforms(), buy: cue(() => wear(pick), 'unlock'),
+    ...Object.fromEntries(R.KITS.map(k => ['kit-' + k.id, () => wallet.owned.includes(k.id) ? wear(k) : uniforms(k)])) });
+  sheet.querySelector('.kits').scrollTop = at;
 }
+function wear(k) { if (R.buy(wallet, k.id)) store.set('rewards', wallet); uniforms(); }
 function goals() {
   show(`<div class="top"><h2>Goals</h2><b>${wallet.goals.length} of ${R.GOALS.length}</b></div><ul class="goals">` + R.GOALS.map(x => {
     const done = wallet.goals.includes(x.id);
@@ -162,6 +167,7 @@ function next() {
 }
 function ready(id) {
   choosing = null; play = S.newPlay(drive, id); aim = null;
+  play.name = (S.RUNS[id] || S.PLAYS[id]).name;
   sheet.innerHTML = '';
   cam = play.qb.y - 9;
   const first = !store.get(play.rush ? 'taughtRun' : 'taught');
@@ -174,13 +180,21 @@ function lineUpKick() {
   cam = Math.min(play.qb.y - 7, 119 - BH / PX);              // show the posts if they fit
   call('Tap to aim', play.yards + ' yard field goal');
 }
-const ICON = { td: '🏈', first: '🟩', gain: '🟨', inc: '⬜', spike: '🕐', sack: '🟥', int: '❌', fg: '🎯', miss: '❌' };
+// One play in plain words, and whether it helped.
+function describe(p) {
+  const yards = n => n > 0 ? `+${n} yards` : n ? `${n} yards` : 'No gain';
+  return { td: ['Touchdown', 'good'], first: [`${yards(p.g)}, first down`, 'good'], gain: [yards(p.g), ''], inc: ['Incomplete', ''], spike: ['Clock stopped', ''],
+    sack: [`Sacked, ${yards(p.g).toLowerCase()}`, 'bad'], int: ['Intercepted', 'bad'], fg: [`Good from ${p.g} yards`, 'good'], miss: [`Missed from ${p.g} yards`, 'bad'] }[p.t];
+}
+const playName = p => p.n || { spike: 'Spike', fg: 'Field goal', miss: 'Field goal' }[p.t] || 'Play';
+const playList = () => `<ol class="plays">${drive.plays.map(p => { const [text, how] = describe(p); return `<li class="${how}"><span>${playName(p)}</span><b>${text}</b></li>`; }).join('')}</ol>`;
 function shareText() {
-  const n = drive.plays.length, yards = drive.los - drive.start;
+  const n = drive.plays.length, yards = drive.los - drive.start, won = didWin();
   const kick = drive.plays[n - 1], line = drive.over === 'fg' ? `Won it with a ${kick.g} yard field goal, ${clock(drive.clock)} left`
     : drive.over === 'miss' ? `Missed a ${kick.g} yard field goal`
-    : drive.over === 'td' ? `Touchdown in ${n} plays, ${clock(drive.clock)} left` : `Stopped after ${yards} yards`;
-  return `Daily Drive #${dayNo}\n${line}\n${drive.plays.map(p => ICON[p.t]).join('')}`;
+    : drive.over === 'td' ? `Touchdown in ${n} ${n === 1 ? 'play' : 'plays'}, ${clock(drive.clock)} left` : `Stopped after ${yards} yards`;
+  const short = { td: () => 'TD', inc: () => 'Incomplete', spike: () => 'Spike', sack: p => `Sack ${p.g}`, int: () => 'Intercepted', fg: () => 'FG good', miss: () => 'FG missed' };
+  return `Daily Drive #${dayNo}: ${won ? 'Won 🏈' : 'Lost'}\n${line}\n${drive.plays.map(p => short[p.t] ? short[p.t](p) : p.g > 0 ? '+' + p.g : p.g).join(', ')}`;
 }
 function ending() {
   setMenu(false);
@@ -191,15 +205,16 @@ function ending() {
   const why = { td: `You drove ${100 - drive.start} yards to beat ${drive.opponent} with ${clock(drive.clock)} left.`, int: 'Intercepted. They take a knee and it\'s over.', downs: 'Turnover on downs. You needed one more play.', clock: 'The clock ran out on you.',
     fg: `Your ${kick.g} yard field goal beats ${drive.opponent} with ${clock(drive.clock)} left.`, tie: 'Your field goal tied the game.', miss: `Your ${kick.g} yard field goal missed, and that was your last chance.` }[drive.over];
   const s = store.get('stats');
-  show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : 'Drive over'}</h2><p>${why}${won || drive.deficit ? '' : ` ${drive.opponent} wins it in overtime.`}</p><pre>${drive.plays.map(p => ICON[p.t]).join('')}</pre>${earned()}` +
+  show(`<h2>${drive.over === 'td' ? 'Touchdown, you win' : won ? 'It\'s good, you win' : 'Drive over'}</h2><p>${why}${won || drive.deficit ? '' : ` ${drive.opponent} wins it in overtime.`}</p>${playList()}<pre id="text" hidden></pre>${earned()}` +
     (daily && s ? `<div class="row stats"><div><b>${s.played}</b>played</div><div><b>${Math.round(s.wins / s.played * 100)}%</b>won</div><div><b>${s.streak}</b>streak</div><div><b>${s.best}</b>best</div></div>` : '') +
     `<div class="row">${daily ? '<button class="main" id="share">Copy result</button>' : ''}<button class="${daily ? '' : 'main'}" id="prac">${daily ? 'Practice' : 'New practice drive'}</button>${daily ? '' : '<button id="hm">Main menu</button>'}</div>` +
     '<div class="row"><button id="kits">Uniforms</button><button id="goals">Goals</button></div>' +
     (daily ? '<p class="note">A new drive arrives at midnight.</p>' : ''),
   { kits: () => { home(); uniforms(); }, goals: () => { home(); goals(); }, prac: cue(practice, 'start'), hm: home, share: cue(async () => {
     try { await navigator.clipboard.writeText(shareText()); $('share').textContent = 'Copied'; }
-    catch { sheet.querySelector('pre').textContent = shareText(); $('share').textContent = 'Copy it above'; }
+    catch { $('text').textContent = shareText(); $('text').hidden = false; $('text').scrollIntoView({ block: 'nearest' }); $('share').textContent = 'Copy it above'; }
   }, 'copy') });
+  const list = sheet.querySelector('.plays'); list.scrollTop = list.scrollHeight;      // start at the play that decided it
 }
 function playOver() {
   const r = play.result, from = drive.los, y = Math.round(r.y - from);
@@ -212,7 +227,8 @@ function playOver() {
   S.applyPlay(drive, r); save(); if (drive.over) record();
   if (!play.kick) store.set(play.rush ? 'taughtRun' : 'taught', 1);
   aim = null; board();
-  const was = drive.plays[drive.plays.length - 1].t;
+  const done = drive.plays[drive.plays.length - 1], was = done.t;
+  if (!play.kick) { done.n = play.name; save(); }
   A.play({ fg: 'good', miss: 'noGood', td: 'touchdown', int: 'intercept', sack: 'sack', inc: r.why === 'Broken up' ? 'swat' : 'drop', run: r.oob ? 'sideline' : 'tackle' }[r.type]);
   if (was === 'first') A.play('first', drive.los);
   if (drive.over === 'clock') A.play('horn');
@@ -300,29 +316,100 @@ function listen() {
 let BH = 300;
 function resize() {
   const r = cv.getBoundingClientRect(); if (!r.width) return;
-  BH = Math.round(BW * r.height / r.width); cv.width = BW; cv.height = BH; if (drive) frameTeam();
+  BH = Math.round(BW * r.height / r.width); cv.width = BW * 2; cv.height = BH * 2; g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingEnabled = false; if (drive) frameTeam();
 }
 const sizer = new ResizeObserver(resize); sizer.observe(cv);
-const sx = x => Math.round(MARGIN + x * PX), sy = y => Math.round(BH - (y - cam) * PX);
+const half = n => Math.round(n * 2) / 2;                       // the canvas has two dots per pixel, for finer detail
+const sx = x => half(MARGIN + x * PX), sy = y => half(BH - (y - cam) * PX);
 const rect = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
 
-const BODY = ['..HHSHH..', '.HHHSHHH.', '.HHHSHHH.', '..HHHHH..', '.JJJJJJJ.', 'KJJWWWJJK', 'KJJJWJJJK', '..JJJJJ..', '..PPPPP..'];
-const LEGS = [['..PP.PP..', '..PP.PP..', '..BB.BB..'], ['..PP.PP..', '.PP..BB..', '.BB......'], ['..PP.PP..', '..BB..PP.', '......BB.']];
-const THEM = { H: '#16203a', S: '#ffffff', J: '#2257c9', W: '#ffffff', K: '#7c4a30', P: '#d8d3e6' };
-const paint = kit => LEGS.map(l => {
-  const c = document.createElement('canvas'), col = { K: '#a86a45', B: '#101114', ...kit }; c.width = 9; c.height = 12;
-  const q = c.getContext('2d');
-  [...BODY, ...l].forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { q.fillStyle = col[ch]; q.fillRect(x, y, 1, 1); } }));
+// ---------- players and fans ----------
+const SKIN = ['#eab88c', '#c98d5d', '#96603a', '#62402a'], DARK = '#101114';
+// Mixes a color toward white (k > 0) or black (k < 0).
+const tint = (hex, k) => '#' + [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16); return Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0'); }).join('');
+const DIGIT = { 0: '757557', 1: '262227', 2: '717477', 3: '717177', 4: '557111', 5: '747177', 6: '747577', 7: '711222', 8: '757577', 9: '757177' };
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+// frame 0 stands; 1 to 4 are a running stride. Our side is seen from behind, the defense from the front.
+function paint(kit, { front = false, big = 0, skin = SKIN[1], number = 12, frame: f = 0 } = {}) {
+  const c = canvas(26, 30), q = c.getContext('2d'), m = 13;
+  const r = (col, x, y, w, h) => { q.fillStyle = col; q.fillRect(x, y, w, h); };
+  const both = (col, x, y, w, h) => { r(col, m - x - w, y, w, h); r(col, m + x, y, w, h); };
+  const { H, S: stripe, J, W, P } = kit, up = f === 2 || f === 4 ? 1 : 0, swing = [0, 3, 1, -3, -1][f], y = 2 - up;
+  // legs: [left, right] lift off the ground
+  const lift = [[0, 0], [5, 0], [2, 0], [0, 5], [0, 2]][f];
+  lift.forEach((l, i) => {
+    const x = i ? m + 1 : m - 5 - big, w = 4 + big;
+    r(P, x, y + 18, w, 5 - Math.ceil(l / 2) + up); r(tint(P, -0.25), i ? x + w - 1 : x, y + 18, 1, 5 - Math.ceil(l / 2));
+    r(tint(J, -0.12), x + (i ? 0 : big), y + 22 - Math.floor(l / 2) + up, 4, 3 - (l > 2 ? 1 : 0)); r(DARK, x + (i ? 0 : big) - (front ? 0 : 0), 27 - l, 4, 2);
+  });
+  r(P, m - 5 - big, y + 16, 10 + big * 2, 4); r(tint(P, -0.35), m - 5 - big, y + 16, 10 + big * 2, 1);
+  // arms swing opposite the legs
+  [swing, -swing].forEach((s, i) => {
+    const x = i ? m + 6 + big : m - 9 - big, top = y + 8 + (s < 0 ? 1 : 0), len = 5 - Math.max(0, s);
+    r(J, x, top, 3, 4); r(W, x, top + 3, 3, 1); r(skin, x + (i ? 0 : 0), top + 4, 3, len); r(tint(skin, -0.2), i ? x + 2 : x, top + 4, 1, len); r('#f2f2ee', x, top + 4 + len, 3, 2);
+  });
+  // shoulder pads and jersey
+  const wide = 7 + big;
+  r(J, m - wide + 1, y + 7, wide * 2 - 2, 1); r(J, m - wide, y + 8, wide * 2, 4); r(J, m - 5 - big, y + 12, 10 + big * 2, 4);
+  r(tint(J, 0.3), m - wide + 1, y + 7, wide * 2 - 2, 1); both(tint(J, -0.18), wide - 1, y + 9, 1, 3); both(tint(J, -0.18), 4 + big, y + 12, 1, 4);
+  [...String(number)].forEach((d, k) => [...DIGIT[d]].slice(0, 6).forEach((bits, row) => { for (let b = 0; b < 3; b++) if (+bits & (4 >> b)) r(W, m - 4 + k * 4 + b + (k ? 1 : 0), y + 9 + row, 1, 1); }));
+  // helmet
+  r(H, m - 3, y - 1, 6, 1); r(H, m - 4, y, 8, 7); r(H, m - 3, y + 7, 6, 1);
+  r(tint(H, 0.45), m - 3, y + 1, 1, 3); r(tint(H, -0.25), m + 3, y + 2, 1, 5);
+  if (front) {
+    r(stripe, m - 1, y - 1, 2, 4); r(skin, m - 3, y + 3, 6, 5); r(DARK, m - 2, y + 4, 1, 1); r(DARK, m + 1, y + 4, 1, 1);
+    r('#c4c8ce', m - 4, y + 5, 8, 1); r('#c4c8ce', m - 3, y + 7, 6, 1); r('#c4c8ce', m - 1, y + 6, 1, 2);
+  } else { r(stripe, m - 1, y - 1, 2, 8); r(skin, m - 2, y + 7, 4, 1); }
+  // dark outline so players stand out from the grass
+  const px = q.getImageData(0, 0, 26, 30), solid = (a, b) => a >= 0 && b >= 0 && a < 26 && b < 30 && px.data[(b * 26 + a) * 4 + 3] > 0;
+  q.fillStyle = DARK;
+  for (let b = 0; b < 30; b++) for (let a = 0; a < 26; a++) if (!solid(a, b) && (solid(a - 1, b) || solid(a + 1, b) || solid(a, b - 1) || solid(a, b + 1))) q.fillRect(a, b, 1, 1);
   return c;
-});
-const sprites = { them: paint(THEM) };
-function dress() { sprites.us = paint(R.KITS.find(k => k.id === wallet.kit) || R.KITS[0]); }
+}
+const THEM = { H: '#16203a', S: '#ffffff', J: '#2257c9', W: '#ffffff', P: '#d8d3e6' };
+const portrait = kit => paint(kit, { front: true }).toDataURL();
+let kit, sprites = {}, stands = [];
+function dress(k) {
+  k = k || R.KITS.find(k => k.id === wallet.kit) || R.KITS[0];
+  if (k === kit) return;
+  kit = k; sprites = {}; stands = [0, 1].map(seats);
+}
+const NUMBERS = { ol: [72, 65, 54, 78, 63], wr: [11, 84, 18, 80], rush: [99, 91, 93, 97], df: [24, 31, 52, 21, 38, 55, 20] };
+function sprite(team, role, i, frame) {
+  const id = [team, role, i, frame].join();
+  return sprites[id] = sprites[id] || paint(team === 'us' ? kit : THEM, {
+    front: team === 'them', big: role === 'ol' || role === 'rush' ? 1 : 0, frame, skin: SKIN[(i * 7 + role.length * 3 + (team === 'us' ? 1 : 0)) % 4],
+    number: role === 'qb' ? 12 : role === 'rb' ? 28 : NUMBERS[role][i % NUMBERS[role].length],
+  });
+}
+// The crowd, drawn once sitting and once on its feet. Plenty of fans wear your colors.
+const STAND = 260;
+function seats(cheering) {
+  const c = canvas(BW * 2, STAND * 2), q = c.getContext('2d'), rnd = S.rng(5);
+  const r = (col, x, y, w, h) => { q.fillStyle = col; q.fillRect(x, y, w, h); };
+  const shirts = [kit.J, kit.J, kit.H, kit.H, kit.S, '#2257c9', '#d9d9d2', '#4a4f57', '#7b8794', '#a33b32'], hair = ['#1b1410', '#3a2415', '#6b4423', '#b98a4a', '#8d8d8d'];
+  r('#24272c', 0, 0, c.width, c.height);
+  for (let row = 0, y = c.height - 22; y > -20; row++, y -= 15) {
+    r('#3a3e45', 0, y + 15, c.width, 2); r('#191b1f', 0, y + 13, c.width, 2);
+    for (let x = (row % 2) * 5 - 4; x < c.width; x += 11) {
+      const a = rnd(), shirt = shirts[Math.floor(rnd() * shirts.length)], skin = SKIN[Math.floor(rnd() * 4)], top = hair[Math.floor(rnd() * 5)], cap = rnd() < 0.3, lean = Math.floor(rnd() * 3) - 1, up = cheering ? rnd() < 0.7 : rnd() < 0.06;
+      if (a < 0.07 || Math.abs((x + 400) % 134 - 66) < 7) { r('#4a4f57', x + 1, y + 9, 8, 4); continue; }   // empty seat or aisle
+      const h = y - (up ? 3 : 0) + (up ? 0 : Math.abs(lean));
+      if (up) { r(skin, x, h - 1, 2, 6); r(skin, x + 8, h - 1, 2, 6); r(shirt, x, h + 5, 10, 3); }
+      r(shirt, x + 1, h + 6, 8, 9); r(tint(shirt, -0.25), x + 7, h + 7, 2, 8); if (!up) { r(shirt, x, h + 8, 10, 4); r(skin, x, h + 12, 2, 2); r(skin, x + 8, h + 12, 2, 2); }
+      r(skin, x + 3 + lean, h, 4, 6); r(cap ? kit.H : top, x + 2 + lean, h - 1, 6, 2); if (!cap) r(top, x + 2 + lean, h + 1, 1, 2);
+      r(DARK, x + 3 + lean, h + 3, 1, 1); r(DARK, x + 6 + lean, h + 3, 1, 1); if (up) r('#5a1f1a', x + 4 + lean, h + 4, 2, 1);
+    }
+  }
+  const dark = q.createLinearGradient(0, 0, 0, c.height); dark.addColorStop(0, 'rgba(13,14,16,.9)'); dark.addColorStop(1, 'rgba(13,14,16,.1)');
+  q.fillStyle = dark; q.fillRect(0, 0, c.width, c.height);
+  return c;
+}
 dress();
 const FONT = { 0: [7, 5, 5, 5, 7], 1: [2, 6, 2, 2, 7], 2: [7, 1, 7, 4, 7], 3: [7, 1, 7, 1, 7], 4: [5, 5, 7, 1, 1], 5: [7, 4, 7, 1, 7] };
 function num(n, x, y) {
   [...String(n)].forEach((c, k) => FONT[c].forEach((bits, r) => { for (let b = 0; b < 3; b++) if (bits & (4 >> b)) rect('rgba(255,255,255,.55)', x + k * 8 + b * 2, y + r * 2, 2, 2); }));
 }
-const crowd = Array.from({ length: 900 }, (_, i) => { const r = S.rng(i + 5); return [Math.floor(r() * BW), Math.floor(r() * 110), ['#e02d27', '#f7f7f2', '#ffd23f', '#2257c9', '#a86a45', '#9be7ff'][Math.floor(r() * 6)], r()]; });
 
 function field() {
   rect('#2a6d35', 0, 0, BW, BH);
@@ -340,20 +427,24 @@ function field() {
   const top = sy(112);
   if (top > 0) {
     rect('#101114', 0, top - 400, BW, 400);
-    const jump = drive && didWin();
-    for (const [x, y, c, p] of crowd) rect(c, x, top - 6 - y - (jump && Math.sin(frame / 6 + p * 9) > 0 ? 2 : 0), 3, 3);
+    // After a win, two halves of the crowd take turns jumping up.
+    const won = drive && didWin(), beat = Math.floor(frame / 14) & 1;
+    for (let k = 0; k < 8; k++) g.drawImage(stands[won && (k + beat) & 1 ? 1 : 0], k * 50, 0, 50, STAND * 2, k * 25, top - 4 - STAND, 25, STAND);
     rect('#16203a', 0, top - 4, BW, 4);
   }
   rect('#ffd23f', sx(18) - 1, sy(110) - 8, 2, 10); rect('#ffd23f', sx(18) - 16, sy(110) - 9, 32, 2);
   rect('#ffd23f', sx(18) - 16, sy(110) - 30, 2, 22); rect('#ffd23f', sx(18) + 14, sy(110) - 30, 2, 22);
 }
-function man(p, team, moving, i) {
-  const f = moving ? 1 + (Math.floor(frame / 7 + i) & 1) : 0;
-  const x = sx(p.x), y = sy(p.y);
-  rect('rgba(20,10,20,.3)', x - 4, y - 1, 9, 2);
-  g.drawImage(sprites[team][f], x - 4, y - 11);
+function man(p, team, moving, i, role) {
+  const f = moving ? 1 + (Math.floor(frame / 5 + i * 1.7) & 3) : 0, x = sx(p.x), y = sy(p.y);
+  g.fillStyle = 'rgba(10,20,10,.35)'; g.beginPath(); g.ellipse(x, y, 6, 2, 0, 0, 7); g.fill();
+  g.drawImage(sprite(team, role, i, f), x - 6.5, y - 14, 13, 15);
 }
-function pigskin(x, y) { rect('#101114', x - 3, y - 2, 6, 4); rect('#8a4b22', x - 2, y - 2, 5, 3); rect('#f7f7f2', x - 1, y - 2, 2, 1); }
+function pigskin(x, y) {
+  rect(DARK, x - 3, y - 1.5, 6, 3); rect(DARK, x - 2, y - 2, 4, 4);
+  rect('#8a4b22', x - 2.5, y - 1, 5, 2); rect('#8a4b22', x - 1.5, y - 1.5, 3, 3); rect('#b06a38', x - 1.5, y - 1.5, 3, .5);
+  rect('#f7f7f2', x - 1, y - .5, 2, .5); rect('#f7f7f2', x - 2, y - 1, .5, 2); rect('#f7f7f2', x + 1.5, y - 1, .5, 2);
+}
 function ring(x, y, c) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.ellipse(sx(x) + .5, sy(y) + .5, 9, 6, 0, 0, 7); g.stroke(); rect(c, sx(x), sy(y), 1, 1); }
 
 function draw() {
@@ -382,10 +473,10 @@ function draw() {
   }
   const live = !['set', 'aim', 'power', 'done'].includes(s.phase);
   const all = [
-    ...s.ol.map((p, i) => [p, 'us', live && s.t < 3, i]), [s.qb, 'us', false, 0],
-    ...(s.rb ? [[s.rb, 'us', live && !s.kick, 1]] : []),
-    ...s.wr.map((p, i) => [p, 'us', live && (s.rush || p === s.runner || (s.phase !== 'run' && !!p.path[p.leg])), i]),
-    ...s.df.map((p, i) => [p, 'them', live, i]),
+    ...s.ol.map((p, i) => [p, 'us', live && s.t < 3, i, 'ol']), [s.qb, 'us', false, 0, 'qb'],
+    ...(s.rb ? [[s.rb, 'us', live && !s.kick, 1, 'rb']] : []),
+    ...s.wr.map((p, i) => [p, 'us', live && (s.rush || p === s.runner || (s.phase !== 'run' && !!p.path[p.leg])), i, 'wr']),
+    ...s.df.map((p, i) => [p, 'them', live, i, p.role === 'rush' ? 'rush' : 'df']),
   ].sort((a, b) => b[0].y - a[0].y);
   for (const a of all) man(...a);
   if (s.kick) return drawKick(s);

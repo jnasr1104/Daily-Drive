@@ -8,7 +8,7 @@
   const TUNE = {
     wrSpeed: 7.2, runSpeed: 6.9, cbSpeed: 6.7, zoneSpeed: 6.1, pursuit: 7.25,
     manLag: 0.37, reactDelay: 0.33, ballSpeed: 29, maxThrow: 48,
-    rushSpeed: 5.4, shedMin: 3.7, shedMax: 5.6,
+    rushSpeed: 5.4, shedMin: 4.5, shedMax: 6.6, blitzShed: 3.5,             // seconds the line holds a pass rusher
     catchRadius: 2.2, breakup: 0.45,
     spike: 2, lineUp: 3,                                   // seconds it takes to spike the ball, or to line up for a play while the clock runs
     // running plays
@@ -16,7 +16,7 @@
     // after a catch: how fast receivers cut, how quickly they plant and go, and the speed a cut costs them
     wrCut: 7, wrSnap: 80, wrCost: 0.5,
     rushIn: 5, wrTurn: 16,                                 // tacklers arrive at this speed, and turn this sharply
-    lineHold: 2.4, blockHold: 2.2, read: 0.85, chase: 6, chaseLine: 4.8,
+    lineHold: 2.7, blockHold: 2.45, read: 0.85, chase: 6, chaseLine: 4.8,
     // field goals: aim swings this many degrees each way, in this many seconds
     swing: 14, swingTime: 1.9, powerTime: 1.7,
   };
@@ -134,9 +134,10 @@
       d.plays.push({ t: 'inc', g: 0 });
       d.down++;
     } else {
+      const from = d.los;
       d.los = Math.max(1, Math.min(GOAL - 1, d.los + gain));
       const made = d.los >= d.first;
-      d.plays.push({ t: res.type === 'sack' ? 'sack' : made ? 'first' : 'gain', g: gain });
+      d.plays.push({ t: res.type === 'sack' ? 'sack' : made ? 'first' : 'gain', g: d.los - from });
       if (made) { d.down = 1; d.first = Math.min(GOAL, d.los + 10); } else d.down++;
       d.running = !res.oob;
     }
@@ -185,7 +186,7 @@
       if (look === 'blitz') {
         const side = r() < 0.5 ? -1 : 1;
         s.df.push({ role: 'rush', x: 18 + side * 6.5, y: los + 2, shed: 0, free: true });
-        s.df.push({ role: 'rush', x: 18 - side * 2, y: los + 4, shed: 2.9 });
+        s.df.push({ role: 'rush', x: 18 - side * 2, y: los + 4, shed: TUNE.blitzShed });
         s.df.push({ role: 'zone', x: 18, y: cap(los + 16), r: 12, deep: true });
       } else {
         s.df.push({ role: 'zone', x: 18, y: cap(los + 5), r: 6 });
@@ -354,7 +355,7 @@
       } else if (p.role === 'rush') {
         if (s.phase === 'air') continue;
         if (p.free || s.t > p.shed) move(p, s.qb.x, s.qb.y, p.free ? 4.1 : T.rushSpeed, dt);
-        else move(p, 18 + (p.hx - 18) * 1.1, s.los - 0.1 - s.t * 0.55, 2, dt);
+        else move(p, 18 + (p.hx - 18) * 1.1, s.los - 0.1 - Math.min(s.t, 3.5) * 0.55, 2, dt);
       } else if (s.phase === 'air' && s.ball.t > T.reactDelay && dist(p, s.ball.to) < (p.deep ? 11 : 6)) {
         move(p, s.ball.to.x, s.ball.to.y, T.cbSpeed, dt);
       } else if (p.role === 'man') {

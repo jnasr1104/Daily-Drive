@@ -10,12 +10,21 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('dd.' + k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem('dd.' + k, JSON.stringify(v)); } catch { /* play on without saving */ } },
 };
-const now = new Date();
-const key = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
-const dayNo = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(2027, 0, 1)) / 864e5) + 1;
+// Today's drive. Checked each time the menu opens, since phones keep a page open for days.
+let key, dayNo;
+function today() {
+  const n = new Date(), k = n.getFullYear() * 10000 + (n.getMonth() + 1) * 100 + n.getDate();
+  key = k;
+  dayNo = Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(2027, 0, 1)) / 864e5) + 1;
+}
+function newDay() { if (!document.hidden && $('go') && $('game').classList.contains('menu')) { const was = key; today(); if (key !== was) home(); } }
+setInterval(newDay, 20000);
+document.addEventListener('visibilitychange', newDay);
 
 const wallet = R.fresh(store.get('rewards'));
-let drive, mode = 'daily', play = null, aim = null, cam = 0, last = 0, acc = 0, callTimer = 0, frame = 0, choosing = null;
+// Another tab may have earned or spent coins since this one opened.
+function syncWallet() { const saved = store.get('rewards'); if (saved) Object.assign(wallet, R.fresh(saved)); }
+let drive, mode = 'daily', play = null, aim = null, cam = 0, last = 0, acc = 0, callTimer = 0, choosing = null;
 
 function loadDaily() {
   const saved = store.get('drive');
@@ -30,17 +39,19 @@ function loadDaily() {
 const didWin = () => drive.over === 'td' || drive.over === 'fg';
 const save = () => { if (mode === 'daily') store.set('drive', { key, drive }); };
 function record() {
-  if (mode === 'daily') recordDaily();
+  syncWallet();
+  if (mode === 'daily' && !recordDaily()) drive.paid = drive.paid || [];      // already finished in another tab: no second payday
   R.settle(wallet, drive, mode === 'daily', store.get('stats'));
   store.set('rewards', wallet); save();
 }
-function recordDaily() {
+function recordDaily() {                                    // false if today is already on the books
   const s = store.get('stats') || { played: 0, wins: 0, streak: 0, best: 0, day: 0 };
-  if (s.day === dayNo) return;
+  if (s.day === dayNo) return false;
   const won = didWin(), kept = s.day === dayNo - 1 ? s.streak : 0;
   s.streak = won ? kept + 1 : 0;
   s.played++; s.wins += won; s.best = Math.max(s.best, s.streak); s.day = dayNo;
   store.set('stats', s);
+  return true;
 }
 
 // ---------- words ----------
@@ -82,7 +93,7 @@ function showMenuButton() {
 function home() {
   dress(); viewEnd = false;
   setMenu(true); aim = null;
-  mode = 'daily'; loadDaily(); play = null; choosing = null; call(''); board();
+  mode = 'daily'; today(); syncWallet(); loadDaily(); play = null; choosing = null; call(''); board();
   lineup();
   const started = drive.plays.length > 0;
   const o = drive.over, done = o && (didWin() ? 'You won today. Come back tomorrow for a new drive.' : 'You came up short today. Come back tomorrow for a new drive.');
@@ -112,7 +123,7 @@ function shop(kind, pick) {
     ...Object.fromEntries(items.map(i => ['item-' + i.id, () => R.owns(wallet, i) ? use(kind, i) : shop(kind, i)])) });
   sheet.querySelector('.items').scrollTop = at;
 }
-function use(kind, item) { if (R.buy(wallet, kind, item.id)) store.set('rewards', wallet); shop(kind); }
+function use(kind, item) { syncWallet(); if (R.buy(wallet, kind, item.id)) store.set('rewards', wallet); shop(kind); }
 function goals() {
   const s = store.get('stats');
   show(`<div class="top"><h2>Goals</h2><b>${R.doneCount(wallet)} of ${R.GOALS.length}</b></div><p class="note">Only Daily Drives count toward goals.</p><ul class="goals">` + R.GOALS.map(x => {
@@ -202,19 +213,19 @@ function lineUpKick() {
   cam = Math.min(play.qb.y - 7, 119 - BH / PX);              // show the posts if they fit
   call('Tap to aim', play.yards + ' yard field goal');
 }
+const yards = n => n ? `${n > 0 ? '+' : ''}${n} ${Math.abs(n) === 1 ? 'yard' : 'yards'}` : 'No gain';
 // One play in plain words, and whether it helped.
 function describe(p) {
-  const yards = n => n > 0 ? `+${n} yards` : n ? `${n} yards` : 'No gain';
   return { td: ['Touchdown', 'good'], first: [`${yards(p.g)}, first down`, 'good'], gain: [yards(p.g), ''], inc: ['Incomplete', ''], spike: ['Clock stopped', ''],
     sack: [`Sacked, ${yards(p.g).toLowerCase()}`, 'bad'], int: ['Intercepted', 'bad'], fg: [`Good from ${p.g} yards`, 'good'], miss: [`Missed from ${p.g} yards`, 'bad'] }[p.t];
 }
 const playName = p => p.n || { spike: 'Spike', fg: 'Field goal', miss: 'Field goal' }[p.t] || 'Play';
 const playList = () => `<ol class="plays">${drive.plays.map(p => { const [text, how] = describe(p); return `<li class="${how}"><span>${playName(p)}</span><b>${text}</b></li>`; }).join('')}</ol>`;
 function shareText() {
-  const n = drive.plays.length, yards = drive.los - drive.start, won = didWin();
+  const n = drive.plays.length, gained = Math.max(0, drive.los - drive.start), won = didWin();
   const kick = drive.plays[n - 1], line = drive.over === 'fg' ? `Won it with a ${kick.g} yard field goal, ${clock(drive.clock)} left`
     : drive.over === 'miss' ? `Missed a ${kick.g} yard field goal`
-    : drive.over === 'td' ? `Touchdown in ${n} ${n === 1 ? 'play' : 'plays'}, ${clock(drive.clock)} left` : `Stopped after ${yards} yards`;
+    : drive.over === 'td' ? `Touchdown in ${n} ${n === 1 ? 'play' : 'plays'}, ${clock(drive.clock)} left` : `Stopped after ${gained} ${gained === 1 ? 'yard' : 'yards'}`;
   const short = { td: () => 'TD', inc: () => 'Incomplete', spike: () => 'Spike', sack: p => `Sack ${p.g}`, int: () => 'Intercepted', fg: () => 'FG good', miss: () => 'FG missed' };
   return `Daily Drive #${dayNo}: ${won ? 'Won 🏈' : 'Lost'}\n${line}\n${drive.plays.map(p => short[p.t] ? short[p.t](p) : p.g > 0 ? '+' + p.g : p.g).join(', ')}`;
 }
@@ -239,7 +250,8 @@ function ending() {
   const list = sheet.querySelector('.plays'); list.scrollTop = list.scrollHeight;      // start at the play that decided it
 }
 function playOver() {
-  const r = play.result, from = drive.los, y = Math.round(r.y - from);
+  const r = play.result;
+  let y = Math.round(r.y - drive.los);
   // Remember the drive's best moments for the goals.
   const b = drive.best = drive.best || { long: 0, yac: 0, kick: 0 }, ran = r.type === 'run' || r.type === 'td';
   if (ran) b.long = Math.max(b.long, y);
@@ -250,15 +262,16 @@ function playOver() {
   if (!play.kick) store.set(play.rush ? 'taughtRun' : 'taught', 1);
   aim = null; board();
   const done = drive.plays[drive.plays.length - 1], was = done.t;
+  if (r.type === 'run' || r.type === 'sack') y = done.g;
   if (!play.kick) { done.n = play.name; save(); }
   A.play({ fg: 'good', miss: 'noGood', td: 'touchdown', int: 'intercept', sack: 'sack', inc: r.why === 'Broken up' ? 'swat' : 'drop', run: r.oob ? 'sideline' : 'tackle' }[r.type]);
   if (was === 'first') A.play('first', drive.los);
   if (drive.over === 'clock') A.play('horn');
-  const text = { fg: 'It\'s good!', miss: 'No good', td: 'Touchdown!', int: 'Intercepted!', inc: 'Incomplete', sack: 'Sacked!', run: was === 'first' ? 'First down!' : y > 0 ? '+' + y + ' yards' : y ? y + ' yards' : 'No gain' }[r.type];
-  const first = was === 'first' ? '+' + y + ' yards. ' : '', tips = store.get('tips') || 0;
+  const text = { fg: 'It\'s good!', miss: 'No good', td: 'Touchdown!', int: 'Intercepted!', inc: 'Incomplete', sack: 'Sacked!', run: was === 'first' ? 'First down!' : yards(y) }[r.type];
+  const first = was === 'first' ? yards(y) + '. ' : '', tips = store.get('tips') || 0;
   let sub = r.why || '';
   if (r.type === 'inc') sub += '. Clock stops';
-  else if (r.type === 'sack') sub = y + ' yards';
+  else if (r.type === 'sack') sub = yards(y);
   else if (r.type === 'run' && r.oob) sub = first + 'Out of bounds, clock stops';
   else if (r.type === 'run') { sub = first + (tips < 3 ? 'Tip: run out of bounds to stop the clock' : 'Clock is running'); store.set('tips', tips + 1); }
   call(text, sub);
@@ -276,8 +289,8 @@ cv.addEventListener('pointerdown', e => {
   }
   if (play.phase === 'set') {
     S.snap(play); drive.pending = true; drive.running = false; save(); call(''); A.play('snap');
-    if (!play.rush) return;                       // on a run, the tap that snaps can also steer
   }
+  // The press that snaps can also steer a run, or pull straight back into a throw.
   if (play.phase === 'live' || play.phase === 'run' || play.phase === 'air') {
     aim = { id: e.pointerId, a: pos(e), b: pos(e) };
     try { cv.setPointerCapture(e.pointerId); } catch { /* fine without */ }
@@ -530,7 +543,7 @@ function draw() {
   }
   const live = !['set', 'aim', 'power', 'done'].includes(s.phase);
   const all = [
-    ...s.ol.map((p, i) => [p, 'us', live && s.t < 3, i, 'ol']), [s.qb, 'us', false, 0, 'qb'],
+    ...s.ol.map((p, i) => [p, 'us', live, i, 'ol']), [s.qb, 'us', false, 0, 'qb'],
     ...(s.rb ? [[s.rb, 'us', live && !s.kick, 1, 'rb']] : []),
     ...s.wr.map((p, i) => [p, 'us', live && (s.rush || p === s.runner || (s.phase !== 'run' && !!p.path[p.leg])), i, 'wr']),
     ...s.df.map((p, i) => [p, 'them', live, i, p.role === 'rush' ? 'rush' : 'df']),
@@ -569,7 +582,8 @@ function drawKick(s) {
 }
 
 function tick(ms) {
-  const dt = Math.min(0.05, (ms - last) / 1000); last = ms; frame++;
+  requestAnimationFrame(tick);                               // first, so one bad frame can't freeze the game
+  const dt = Math.min(0.05, (ms - last) / 1000); last = ms;
   runClock(dt);
   if (play && play.phase !== 'done') {
     if (aim && carrying()) steerTo(aim.b);
@@ -592,7 +606,6 @@ function tick(ms) {
   showMenuButton();
   if (!play || play.phase === 'set') warm();
   draw();
-  requestAnimationFrame(tick);
 }
 resize(); home(); requestAnimationFrame(tick);
 }

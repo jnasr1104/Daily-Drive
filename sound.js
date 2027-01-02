@@ -231,7 +231,14 @@
     setTimeout(() => old.disconnect(), 1500);
   }
 
+  // Where the tune is right now, counted in beats, so the menu can dance to it. Null when no music is playing.
+  function beat() {
+    if (!bus || ac.state !== 'running' || !step) return null;
+    return Math.max(0, (step - (nextAt - ac.currentTime + (ac.outputLatency || 0)) / (15 / TEMPO)) / 4);
+  }
+
   root.Sound = {
+    TEMPO, beat,
     music,                                                      // on in the menus, off in a drive
     // Browsers only allow sound after a tap, so this runs on every tap until sound is on.
     unlock() {

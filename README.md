@@ -18,6 +18,7 @@ Then open http://localhost:8123 in a browser.
 |---|---|
 | `sim.js` | Rules, plays, defenses and difficulty. The `TUNE` block near the top holds the difficulty settings. |
 | `ui.js` | Drawing, touch controls, menus and saving |
+| `menu.js` | The main menu's stadium: crowd, lights and dancing players, all moving to the music |
 | `rewards.js` | Coins, goals, and the shop's uniforms and fields, with their prices. Looks only, so the daily drive stays fair. |
 | `sound.js` | Sound effects and menu music, all made in code. Loudness settings are at the top. |
 | `style.css`, `index.html` | Page layout and colors |

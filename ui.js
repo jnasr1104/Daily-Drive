@@ -1,6 +1,6 @@
 // Daily Drive: screen, controls and saving. The rules live in sim.js.
 {
-const S = window.Sim, A = window.Sound, R = window.Rewards, $ = id => document.getElementById(id);
+const M = window.Menu, S = window.Sim, A = window.Sound, R = window.Rewards, $ = id => document.getElementById(id);
 const cv = $('field'), g = cv.getContext('2d'), sheet = $('sheet');
 const PX = 5, MARGIN = 10, BW = S.WIDTH * PX + MARGIN * 2;   // low-res pixel buffer
 const AIM_GAIN = 46;                                          // yards per 200px pull
@@ -83,7 +83,9 @@ function show(html, handlers = {}) {
 // ---------- screens ----------
 // Buttons click by default. This gives one its own sound instead.
 const cue = (fn, ...sound) => Object.assign(() => { A.play(...sound); fn(); }, { cue: true });
-function setMenu(on) { $('game').classList.toggle('menu', on); A.music(on); }
+// stadium: show the dancing stadium behind the menu. The shop shows the real field instead, to preview colors.
+function setMenu(on, stadium = on) { $('game').classList.toggle('menu', on); $('game').classList.toggle('stadium', stadium); atHome(false); A.music(on); }
+const atHome = on => $('game').classList.toggle('home', on);
 // The menu button hides while a play is moving, since leaving then would waste the down,
 // and while the clock is running, so the menu can't be used as a free timeout.
 function showMenuButton() {
@@ -99,7 +101,8 @@ function home() {
   const o = drive.over, done = o && (didWin() ? 'You won today. Come back tomorrow for a new drive.' : 'You came up short today. Come back tomorrow for a new drive.');
   const s = store.get('stats'), streak = s && s.day >= dayNo - 1 ? s.streak : 0;
   const pay = o ? '' : `<p class="clocknote">${streak ? `${streak} day streak. ` : ''}Win for ${R.PAY.win + R.streakBonus(streak + 1)} coins</p>`;
-  show(`<p>${done || `<b>Today: ${score()}, ${clock(drive.clock)} left, ${100 - drive.los} yards to go.</b> ${GOALS()} Everyone gets the same drive, and you get one try.`}</p>${pay}
+  atHome(true);
+  show(`<div class="today">${done ? `<p>${done}</p>` : `<div class="row"><div><b>${score()}</b>vs ${drive.opponent}</div><div><b>${clock(drive.clock)}</b>left</div><div><b>${100 - drive.los}</b>${drive.los === 99 ? 'yard' : 'yards'} to go</div></div><p class="how">${GOALS()} Everyone gets the same drive, and you get one try.</p>`}${pay}</div>
     <button class="main wide" id="go">${o ? "View today's results" : started ? "Resume today's drive" : "Start today's Daily Drive"}</button>
     <button class="wide" id="prac">Unlimited practice<small>New drive every time. Each win pays ${R.PAY.practice} coins.</small></button>
     <div class="row"><button id="shop">Shop<small>${coins(wallet.coins)}</small></button><button id="goals">Goals<small>${R.doneCount(wallet)} of ${R.GOALS.length} done</small></button></div>`,
@@ -110,7 +113,7 @@ const coins = n => n === 1 ? '1 coin' : n.toLocaleString() + ' coins';
 const TABS = { kit: ['Uniforms', 'uniform', k => portrait(k)], field: ['Fields', 'field', f => swatch(f)] };
 function shop(kind, pick) {
   const old = sheet.querySelector('.items'), at = old && old.dataset.kind === kind ? old.scrollTop : 0;
-  play = null; setMenu(true); dress({ [kind]: pick }); viewEnd = kind === 'field';
+  play = null; setMenu(true, false); dress({ [kind]: pick }); viewEnd = kind === 'field';
   const [, word, picture] = TABS[kind], items = R.SHOP[kind];
   show(`<div class="top"><h2>Shop</h2><b>${coins(wallet.coins)}</b></div><div class="row tabs">` +
     Object.keys(TABS).map(k => `<button id="tab-${k}" aria-pressed="${k === kind}">${TABS[k][0]}</button>`).join('') + `</div><div class="items" data-kind="${kind}">` + items.map(i => {
@@ -126,6 +129,7 @@ function shop(kind, pick) {
 function use(kind, item) { syncWallet(); if (R.buy(wallet, kind, item.id)) store.set('rewards', wallet); shop(kind); }
 function goals() {
   const s = store.get('stats');
+  atHome(false);
   show(`<div class="top"><h2>Goals</h2><b>${R.doneCount(wallet)} of ${R.GOALS.length}</b></div><p class="note">Only Daily Drives count toward goals.</p><ul class="goals">` + R.GOALS.map(x => {
     const done = wallet.goals.includes(x.id);
     const at = done ? null : R.progress(x, wallet, s && { ...s, streak: s.day >= dayNo - 1 ? s.streak : 0 });
@@ -379,7 +383,7 @@ const STRIDE = 12, STRIDE_YARDS = 3.4;                         // drawings per s
 const DIGIT = { 0: '757557', 1: '262227', 2: '717477', 3: '717177', 4: '557111', 5: '747177', 6: '747577', 7: '711222', 8: '757577', 9: '757177' };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 // frame 0 stands; 1 to 12 are one full running stride. Our side is seen from behind, the defense from the front.
-function paint(kit, { front = false, big = 0, skin = SKIN[1], number = 12, frame: f = 0 } = {}) {
+function paint(kit, { front = false, big = 0, skin = SKIN[1], number = 12, frame: f = 0, arms = [] } = {}) {
   const c = canvas(26, 30), q = c.getContext('2d'), m = 13;
   const r = (col, x, y, w, h) => { q.fillStyle = col; q.fillRect(x, y, w, h); };
   const both = (col, x, y, w, h) => { r(col, m - x - w, y, w, h); r(col, m + x, y, w, h); };
@@ -395,6 +399,7 @@ function paint(kit, { front = false, big = 0, skin = SKIN[1], number = 12, frame
   // arms swing opposite the legs
   [swing, -swing].forEach((s, i) => {
     const x = i ? m + 6 + big : m - 9 - big, top = y + 8 + (s < 0 ? 1 : 0), len = 5 - Math.max(0, s);
+    if (arms[i]) { r(J, x, y + 6, 3, 5); r(W, x, y + 5, 3, 1); r(skin, x, y + 1, 3, 4); r('#f2f2ee', x, y - 1, 3, 2); return; }      // hand in the air
     r(J, x, top, 3, 4); r(W, x, top + 3, 3, 1); r(skin, x + (i ? 0 : 0), top + 4, 3, len); r(tint(skin, -0.2), i ? x + 2 : x, top + 4, 1, len); r('#f2f2ee', x, top + 4 + len, 3, 2);
   });
   // shoulder pads and jersey
@@ -522,7 +527,22 @@ function pigskin(x, y) {
 }
 function ring(x, y, c) { g.strokeStyle = c; g.lineWidth = 1; g.beginPath(); g.ellipse(sx(x) + .5, sy(y) + .5, 9, 6, 0, 0, 7); g.stroke(); rect(c, sx(x), sy(y), 1, 1); }
 
+// The title hops letter by letter, and the big button glows, on the same beat as the stadium.
+const title = $('title'), calm = matchMedia('(prefers-reduced-motion: reduce)');
+title.innerHTML = title.textContent.split(' ').map(w => `<span>${[...w].map(c => `<i>${c}</i>`).join('')}</span>`).join(' ');
+const letters = [...title.querySelectorAll('i')];
+function stadium() {
+  const now = A.beat(), beat = calm.matches ? 0 : now === null ? last / 60000 * A.TEMPO : now, k = BW / cv.clientWidth, home = $('game').classList.contains('home');
+  letters.forEach((l, i) => { const u = (beat * 3 - i) % 12; l.style.transform = u > 0 && u < 2 ? `translateY(${-Math.round(Math.sin(u / 2 * Math.PI) * 9)}px)` : ''; });
+  if ($('go')) $('go').style.setProperty('--hit', calm.matches ? 0 : ((1 - beat % 1) ** 2).toFixed(2));
+  M.draw({ g, w: BW, h: BH, beat, kit, ground, stands, skins: SKIN, paint, pigskin, bright: [kit.J, kit.H, kit.S].sort((a, b) => glow(b) - glow(a))[0],
+    title: { x: title.offsetLeft * k, y: title.offsetTop * k, w: title.offsetWidth * k, h: title.offsetHeight * k }, floor: home ? sheet.offsetTop * k : BH * 0.5 });
+}
+// How colorful a color is, to pick the one from your uniform that looks best in lights.
+const glow = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return Math.max(...v) - Math.min(...v) + Math.max(...v) / 9; };
+
 function draw() {
+  if ($('game').classList.contains('stadium')) return stadium();
   field();
   const s = play || choosing;
   if (!s) return;

@@ -2,13 +2,20 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Daily Drive</title>
 <meta name="claude:search" content="Daily Drive is a retro pixel football game for phones. Each day everyone gets the same late-game drive and one attempt: pick runs and passes, pull back to throw, steer whoever has the ball, kick field goals and score before the clock runs out. Win coins, complete goals and unlock uniforms and field colors. Includes unlimited practice drives and a shareable result. Similar to Retro Bowl crossed with Wordle.">
+<!-- Home screen app. Don't add apple-mobile-web-app-status-bar-style "black-translucent": iOS then blurs the top of the page. -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Daily Drive">
+<meta name="theme-color" content="#0d0e10">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;700&family=Jersey+10&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="topstrip" aria-hidden="true"></div>
 <main id="game">
   <h1 id="title">Daily Drive</h1>
   <header id="board">

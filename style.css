@@ -1,8 +1,13 @@
 :root { --panel:#1d1f22; --deep:#0d0e10; --cream:#f7f7f2; --hot:#d92f27; --gold:#ffd23f; --soft:#b4b8bd; color-scheme: dark; }
 * { box-sizing: border-box; min-width: 0; }
-html, body { height: 100%; }
-body { margin: 0; background: var(--deep); color: var(--cream); font: 16px/1.45 Chivo, system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
-#game { position: relative; height: 100vh; height: 100dvh; max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; }
+html { height: 100%; background: var(--deep); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Stay clear of the notch. --low is the space the home indicator needs at the bottom. */
+body { --low: env(safe-area-inset-bottom, 0px); height: 100vh; height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); margin: 0; background: var(--deep); color: var(--cream); font: 16px/1.45 Chivo, system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+#game { position: relative; height: 100%; max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; }
+/* iOS blurs the top of home screen apps unless a solid bar over 10px tall is fixed across the top edge. This is that bar. */
+#topstrip { display: none; position: fixed; z-index: 10; inset: 0 0 auto; height: calc(12px + env(safe-area-inset-top)); background: var(--deep); pointer-events: none; }
+@media (display-mode: standalone) { #topstrip { display: block; } }
+.app #topstrip { display: block; }      /* the same, for iPhones that only say so in JavaScript */
 #board { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; padding: 10px 14px 8px; background: var(--panel); border-bottom: 4px solid var(--deep); }
 #board b { display: block; font: 400 30px/1 'Jersey 10', monospace; white-space: nowrap; }
 #board span { display: block; font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -24,7 +29,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-renderin
 .plays span { flex: 1; } .plays b { text-align: right; padding-right: 6px; } .plays .good b { color: #6fdc7e; } .plays .bad b { color: #ff8a7e; }
 .goals { list-style: none; margin: 0 0 12px; padding: 0; max-height: 46vh; overflow-y: auto; }
 .goals li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; color: var(--soft); } .goals li + li { border-top: 1px solid #34373c; }
-.goals span { flex: 1; } .goals i { display: block; height: 6px; margin: 6px 0 3px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--at) 100% no-repeat #34373c; }
+.guide { max-height: min(50vh, 100vh - 336px); max-height: min(50dvh, 100dvh - 336px); } .goals span { flex: 1; } .goals i { display: block; height: 6px; margin: 6px 0 3px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--at) 100% no-repeat #34373c; }
 #sheet .top + .note { margin: 0 0 6px; }
 .goals b { display: block; font-size: 16px; color: var(--cream); } .goals em { font-style: normal; font-weight: 700; color: var(--gold); white-space: nowrap; padding-right: 6px; } .goals .done { opacity: .55; }
 .earned { margin: 0 0 14px; padding: 10px 12px; background: var(--deep); font-size: 14px; } .earned b { display: block; font: 400 30px/1 'Jersey 10', monospace; color: var(--gold); } .earned span { display: block; }
@@ -36,8 +41,9 @@ pre[hidden] { display: none; }
 .stadium #title { visibility: visible; }
 #title span { display: block; } #title span + span { margin-top: 10px; color: var(--gold); text-shadow: 0 3px 0 #c48a12, 0 7px 0 var(--hot), 0 10px 0 #7d1712; }
 #title i { display: inline-block; font-style: normal; }
-@media (max-width: 480px) { #title { top: 62px; } }      /* narrow phones: below the corner buttons, or beside them if the screen is short */
-@media (max-height: 720px), (max-width: 480px) and (max-height: 780px) { #title { top: 10px; left: 10px; margin: 0; padding: 12px 14px 14px; font-size: clamp(40px, (100vw - 154px) / 3.7, 62px); } #title span { display: inline-block; } #title span + span { margin: 0 0 0 4px; } }
+.narrow #title { top: 62px; }      /* below the corner buttons */
+.small #title { top: 10px; left: 10px; margin: 0; padding: 12px 14px 14px; font-size: clamp(40px, (var(--w) - 154px) / 3.7, 62px); } .small #title span { display: inline-block; } .small #title span + span { margin: 0 0 0 4px; }      /* one line, beside them */
+@media (max-height: 620px) { #sheet .top ~ .wide { min-height: 50px; } .slider input { height: 36px; } #sheet .credits div { padding: 6px 0; } }
 @media (max-height: 620px) { #sheet .today .how, .home #prac small { display: none; } .home #sheet .wide { min-height: 50px; } }      /* small phones: leave room for the players */
 @media (max-height: 430px) { .stadium #title { visibility: hidden; } }      /* phone held sideways */
 .home #sheet { background: none; border: 0; padding-top: 0; }
@@ -63,7 +69,7 @@ pre[hidden] { display: none; }
 .slider input:focus-visible { outline: 3px solid var(--gold); outline-offset: -2px; }
 #sheet h3 { margin: 8px 0 4px; font-size: 16px; }
 .credits { margin: 0 0 14px; } .credits div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid #34373c; font-size: 15px; } .credits dt { font-weight: 700; } .credits dd { margin: 0; text-align: right; color: var(--soft); }
-#sheet { position: absolute; inset: auto 0 0; background: var(--panel); border-top: 4px solid var(--deep); padding: 16px 14px 18px; max-height: 100%; overflow-y: auto; }
+#sheet { position: absolute; inset: auto 0 0; background: var(--panel); border-top: 4px solid var(--deep); padding: 16px 14px max(18px, calc(var(--low) + 4px)); max-height: 100%; overflow-y: auto; }
 #sheet:empty { display: none; }
 h1, h2 { font: 400 62px/.9 'Jersey 10', monospace; margin: 0 0 8px; } h2 { font-size: 38px; }
 #sheet p { margin: 0 0 14px; }

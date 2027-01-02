@@ -187,6 +187,9 @@ const GOALS = () => drive.deficit < 3 ? 'A field goal or a touchdown wins it.' :
 function practice() { mode = 'practice'; drive = S.newDrive((Math.random() * 4294967296) >>> 0); next(); }
 // Keep our team visible above whatever menu is open.
 let viewEnd = false;                                         // the shop's fields tab looks at the end zone instead
+// Yards of field shown below the quarterback. Tall screens show more, which leaves room for your thumb to pull back.
+// The longest throw always stays on screen above him.
+const thumbRoom = () => Math.max(9, Math.min(24, BH / PX - S.TUNE.maxThrow - 1));
 function frameTeam() { if (!play) cam = (viewEnd ? 105 : Math.min(drive.los, 96)) - 9 - sheet.offsetHeight / (cv.clientWidth / BW) / PX; }
 function lineup() { choosing = S.newPlay(drive, 'verts'); }
 
@@ -245,7 +248,7 @@ function ready(id) {
   choosing = null; play = S.newPlay(drive, id); aim = null;
   play.name = (S.RUNS[id] || S.PLAYS[id]).name;
   sheet.innerHTML = '';
-  cam = play.qb.y - 9;
+  cam = play.qb.y - thumbRoom();
   const first = !store.get(play.rush ? 'taughtRun' : 'taught');
   if (drive.down === 4) A.play('fourth');
   call('Tap to snap', play.rush ? (first ? 'Then hold and slide to steer' : S.RUNS[id].name) : first ? 'Then pull back and let go to throw' : S.PLAYS[id].name);
@@ -528,7 +531,7 @@ function field() {
   const { turf, end, own } = ground, line = ground.line || '#f7f7f2';
   rect(tint(turf[0], -0.12), 0, 0, BW, BH);
   const L = sx(0), W = S.WIDTH * PX;
-  for (let y = -15; y < 100; y += 5) rect((y / 5) & 1 ? turf[1] : turf[0], L, sy(y + 5), W, 25);
+  for (let y = -10; y < 100; y += 5) rect((y / 5) & 1 ? turf[1] : turf[0], L, sy(y + 5), W, 25);
   for (let y = 0; y <= 100; y += 5) rect(line + '80', L, sy(y), W, 1);
   for (let y = 1; y < 100; y++) if (y % 5) { rect(line + '66', sx(12), sy(y), 2, 1); rect(line + '66', sx(24), sy(y), 2, 1); }
   for (let y = 10; y < 100; y += 10) { const n = y > 50 ? 100 - y : y; num(n, sx(1.2), sy(y) - 5, line + '8c'); num(n, sx(32), sy(y) - 5, line + '8c'); }
@@ -537,7 +540,7 @@ function field() {
     for (let a = 0; a < 18; a++) for (let b = 0; b < 5; b++) if ((a + b) & 1) rect(c2, L + a * 10, sy(y + 10) + b * 10, 10, 10);
   }
   rect(line, L - 2, sy(110), 2, 600); rect(line, L + W, sy(110), 2, 600);
-  rect(line, L, sy(100) - 1, W, 2); rect(line, L - 2, sy(110) - 2, W + 4, 2);
+  rect(line, L, sy(100) - 1, W, 2); rect(line, L - 2, sy(110) - 2, W + 4, 2); rect(line, L - 2, sy(-10), W + 4, 2);      // goal line, and the back of each end zone
   const top = sy(112);
   if (top > 0) {
     rect('#101114', 0, top - 400, BW, 400);
@@ -668,7 +671,7 @@ function tick(ms) {
     cam += (Math.min(want, 119 - BH / PX) - cam) * (play.ball ? Math.min(1, dt * 7) : 0);
   } else if (play) {
     const focus = play.phase === 'air' || play.runner ? play.ball.y : 0;
-    const want = Math.max(play.qb.y - 9, focus - BH / PX * 0.5);
+    const want = Math.max(play.qb.y - thumbRoom(), focus - BH / PX * 0.5);
     cam += (want - cam) * Math.min(1, dt * 7);
   }
   showMenuButton(); $('wind').hidden = !(play && play.kick);

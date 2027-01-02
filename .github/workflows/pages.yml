@@ -27,6 +27,7 @@ jobs:
           node --check ui.js
           node --check sound.js
           node --check rewards.js
+          node --check menu.js
           node tools/balance.js decent 50
       - run: node tools/preview/build.js _site
       - uses: actions/upload-pages-artifact@v5

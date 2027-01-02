@@ -2,7 +2,7 @@
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--deep); color: var(--cream); font: 16px/1.45 Chivo, system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
-#game { height: 100vh; height: 100dvh; max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; }
+#game { position: relative; height: 100vh; height: 100dvh; max-width: 500px; margin: 0 auto; display: flex; flex-direction: column; }
 #board { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; padding: 10px 14px 8px; background: var(--panel); border-bottom: 4px solid var(--deep); }
 #board b { display: block; font: 400 30px/1 'Jersey 10', monospace; white-space: nowrap; }
 #board span { display: block; font-size: 13px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -30,8 +30,21 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-renderin
 .earned { margin: 0 0 14px; padding: 10px 12px; background: var(--deep); font-size: 14px; } .earned b { display: block; font: 400 30px/1 'Jersey 10', monospace; color: var(--gold); } .earned span { display: block; }
 pre[hidden] { display: none; }
 .wide + .row { margin-top: 10px; }
-#title { display: none; margin: 0; padding: 18px 14px 14px; text-align: center; font-size: 76px; background: var(--panel); border-bottom: 4px solid var(--deep); }
-.menu #title { display: block; } .menu #board { display: none; }
+/* the main menu: menu.js draws the stadium and the title's scoreboard on the canvas, behind these */
+.menu #board { display: none; }
+#title { position: absolute; z-index: 1; top: 14px; left: 0; right: 0; width: max-content; margin: 0 auto; padding: 14px 24px 16px; text-align: center; font-size: 100px; line-height: .74; pointer-events: none; visibility: hidden; color: var(--cream); text-shadow: 0 3px 0 #a9aba6, 0 7px 0 var(--hot), 0 10px 0 #7d1712; }
+.stadium #title { visibility: visible; }
+#title span { display: block; } #title span + span { margin-top: 10px; color: var(--gold); text-shadow: 0 3px 0 #c48a12, 0 7px 0 var(--hot), 0 10px 0 #7d1712; }
+#title i { display: inline-block; font-style: normal; }
+@media (max-height: 720px) { #title { top: 10px; left: 10px; margin: 0; padding: 12px 14px 14px; font-size: 62px; } #title span { display: inline-block; } #title span + span { margin: 0 0 0 4px; } }
+@media (max-height: 620px) { #sheet .today .how, .home #prac small { display: none; } .home #sheet .wide { min-height: 50px; } }      /* small phones: leave room for the players */
+@media (max-height: 430px) { .stadium #title { visibility: hidden; } }      /* phone held sideways */
+.home #sheet { background: none; border: 0; padding-top: 0; }
+#sheet .today { margin-bottom: 10px; padding: 10px 14px; background: rgba(13, 14, 16, .9); border: 2px solid #3a3e45; }
+.today .row { margin-bottom: 6px; text-align: center; font-size: 13px; color: var(--soft); } .today .row div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .today .row div + div { border-left: 2px solid #34373c; }
+.today .row b { display: block; font: 400 34px/1 'Jersey 10', monospace; color: var(--cream); } .today .row div:nth-child(2) b { color: var(--gold); }
+#sheet .today p { margin: 0; font-size: 14px; } #sheet .today .clocknote { margin-top: 4px; }
+.home #go { box-shadow: 0 0 calc(var(--hit, 0) * 16px) rgba(255, 210, 63, .85); font-size: 19px; }
 .wide { display: block; width: 100%; min-height: 60px; } .wide + .wide { margin-top: 10px; }
 #menu { position: absolute; top: 8px; left: 8px; min-height: 0; height: 44px; padding: 0 14px; background: rgba(29, 31, 34, .85); color: var(--cream); border: 0; font-size: 15px; }
 #menu[hidden], #wind[hidden] { display: none; }

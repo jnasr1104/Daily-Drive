@@ -36,7 +36,8 @@ pre[hidden] { display: none; }
 .stadium #title { visibility: visible; }
 #title span { display: block; } #title span + span { margin-top: 10px; color: var(--gold); text-shadow: 0 3px 0 #c48a12, 0 7px 0 var(--hot), 0 10px 0 #7d1712; }
 #title i { display: inline-block; font-style: normal; }
-@media (max-height: 720px) { #title { top: 10px; left: 10px; margin: 0; padding: 12px 14px 14px; font-size: 62px; } #title span { display: inline-block; } #title span + span { margin: 0 0 0 4px; } }
+@media (max-width: 480px) { #title { top: 62px; } }      /* narrow phones: below the corner buttons, or beside them if the screen is short */
+@media (max-height: 720px), (max-width: 480px) and (max-height: 780px) { #title { top: 10px; left: 10px; margin: 0; padding: 12px 14px 14px; font-size: clamp(40px, (100vw - 154px) / 3.7, 62px); } #title span { display: inline-block; } #title span + span { margin: 0 0 0 4px; } }
 @media (max-height: 620px) { #sheet .today .how, .home #prac small { display: none; } .home #sheet .wide { min-height: 50px; } }      /* small phones: leave room for the players */
 @media (max-height: 430px) { .stadium #title { visibility: hidden; } }      /* phone held sideways */
 .home #sheet { background: none; border: 0; padding-top: 0; }
@@ -50,8 +51,18 @@ pre[hidden] { display: none; }
 #menu[hidden], #wind[hidden] { display: none; }
 #wind { position: absolute; top: 60px; right: 8px; margin: 0; min-width: 44px; padding: 5px 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; background: rgba(29, 31, 34, .85); font: 700 14px/1.2 Chivo, sans-serif; white-space: nowrap; pointer-events: none; }
 .arrow { width: 28px; height: 28px; fill: var(--gold); transform: rotate(calc(var(--dir) * 45deg)); } small .arrow { width: 15px; height: 15px; fill: currentColor; vertical-align: -3px; margin-left: 3px; }
-#sound { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; min-height: 0; padding: 10px; background: rgba(29, 31, 34, .85); border: 0; }
-#sound svg { display: block; width: 24px; height: 24px; fill: var(--cream); }
+#sound, #info { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; min-height: 0; padding: 10px; background: rgba(29, 31, 34, .85); border: 0; }
+#sound svg, #info svg { display: block; width: 24px; height: 24px; fill: var(--cream); }
+#info { right: 60px; } #game:not(.menu) #info { display: none; }      /* only in the menus, so it can't pause a drive */
+.slider { display: grid; grid-template-columns: 1fr auto; font-weight: 700; } .slider output { color: var(--gold); }
+.slider input { grid-column: 1 / -1; width: 100%; height: 44px; margin: 0 0 4px; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: pan-y; }
+.slider input::-webkit-slider-runnable-track { height: 12px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--at) 100% no-repeat #34373c; }
+.slider input::-moz-range-track { height: 12px; background: linear-gradient(var(--gold), var(--gold)) 0 / var(--at) 100% no-repeat #34373c; }
+.slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 32px; margin-top: -10px; background: var(--cream); border: 0; border-bottom: 4px solid #b9b9ae; border-radius: 0; }
+.slider input::-moz-range-thumb { width: 24px; height: 32px; background: var(--cream); border: 0; border-bottom: 4px solid #b9b9ae; border-radius: 0; box-sizing: border-box; }
+.slider input:focus-visible { outline: 3px solid var(--gold); outline-offset: -2px; }
+#sheet h3 { margin: 8px 0 4px; font-size: 16px; }
+.credits { margin: 0 0 14px; } .credits div { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid #34373c; font-size: 15px; } .credits dt { font-weight: 700; } .credits dd { margin: 0; text-align: right; color: var(--soft); }
 #sheet { position: absolute; inset: auto 0 0; background: var(--panel); border-top: 4px solid var(--deep); padding: 16px 14px 18px; max-height: 100%; overflow-y: auto; }
 #sheet:empty { display: none; }
 h1, h2 { font: 400 62px/.9 'Jersey 10', monospace; margin: 0 0 8px; } h2 { font-size: 38px; }

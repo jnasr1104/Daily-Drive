@@ -35,13 +35,12 @@
   state();
 
   for (const c of feed) {
-    const li = el('li', '', fresh.includes(c) ? 'new' : ''), link = el('a', 'See it or comment on GitHub');
-    link.href = c.url; link.target = '_blank'; link.rel = 'noopener';
+    const li = el('li', '', fresh.includes(c) ? 'new' : '');
     if (c.version) li.append(el('b', 'Version ' + c.version));
     li.append(el('h3', c.title), el('p', c.who + ', ' + ago(c.when) + '\n' + (c.branch ? 'Not in the game yet, on branch ' + c.branch : 'In the game now')));
     if (c.note) li.append(el('p', c.note));
     if (c.areas.length) li.append(el('p', 'Touches: ' + c.areas.join(', ')));
-    li.append(link); ol.append(li);
+    ol.append(li);
   }
   list.append(el('h2', 'What changed'), summary, read, ol);
   news.append(bar, list); document.body.append(news);

@@ -7,7 +7,7 @@ const out = process.argv[2];
 if (!out) { console.error('Usage: node tools/preview/build.js <output folder>'); process.exit(1); }
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', cwd: __dirname, maxBuffer: 64e6 }).trim();
-const MAIN = 'origin/main', REPO = 'https://github.com/jnasr1104/Daily-Drive';
+const MAIN = 'origin/main';
 // index.html and every script and stylesheet it loads from this project.
 const GAME = ['index.html', ...[...git('show', `${MAIN}:index.html`).matchAll(/(?:src|href)="([\w./-]+\.(?:js|css))"/g)].map(m => m[1])];
 
@@ -27,7 +27,7 @@ function commits(branch, ...range) {
     const [who, when, title, body] = git('show', '-s', '--format=%an%x00%cI%x00%s%x00%b', sha).split('\0');
     const files = list('show', '--format=', '--name-only', sha);
     return {
-      sha, who: PUSHED_BY[sha] || who, when, title, branch, files, url: `${REPO}/commit/${sha}`, areas: [...new Set(files.map(area))],
+      sha, who: PUSHED_BY[sha] || who, when, title, branch, files, areas: [...new Set(files.map(area))],
       note: body.split('\n').filter(l => !/^(co-authored-by|claude-session|signed-off-by|version):/i.test(l)).join('\n').trim()
         .replace(/([^\n])\n(?![\n*-])/g, '$1 '),                        // undo hard line wraps
     };

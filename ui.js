@@ -83,7 +83,7 @@ function show(html, handlers = {}) {
 // ---------- screens ----------
 // Buttons click by default. This gives one its own sound instead.
 const cue = (fn, ...sound) => Object.assign(() => { A.play(...sound); fn(); }, { cue: true });
-function setMenu(on) { $('game').classList.toggle('menu', on); }
+function setMenu(on) { $('game').classList.toggle('menu', on); A.music(on); }
 // The menu button hides while a play is moving, since leaving then would waste the down,
 // and while the clock is running, so the menu can't be used as a free timeout.
 function showMenuButton() {

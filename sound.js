@@ -1,13 +1,13 @@
-// Daily Drive: sound effects, all made in code (no audio files).
+// Daily Drive: sound effects and menu music, all made in code (no audio files).
 // Everything musical uses one scale, and notes climb as the drive nears the end zone.
 // At the end, the drive plays back as a tune: one note or more for each play.
 (function (root) {
-  const VOLUME = 0.9, CROWD = 0.2;                              // overall loudness; crowd cheer at the snap
+  const VOLUME = 0.9, CROWD = 0.2, MUSIC = 0.5;                 // overall loudness; crowd cheer at the snap; menu music
   const SCALE = [0, 2, 4, 7, 9];                                // D major pentatonic
   const note = n => 146.83 * 2 ** (Math.floor(n / 5) + SCALE[((n % 5) + 5) % 5] / 12);
   const climb = yard => 5 + Math.round(Math.max(0, Math.min(100, yard)) / 100 * 5);   // field position to scale step
 
-  let ac = null, out = null, hiss = null, crowd = null, muted = false, clearAt = 0;
+  let ac = null, out = null, dest = null, hiss = null, crowd = null, muted = false, clearAt = 0;
 
   function open() {
     const AC = root.AudioContext || root.webkitAudioContext;
@@ -16,7 +16,7 @@
     const limit = ac.createDynamicsCompressor();
     limit.threshold.value = -10; limit.ratio.value = 12; limit.attack.value = 0.002;
     out = ac.createGain(); out.gain.value = muted ? 0 : VOLUME;
-    out.connect(limit); limit.connect(ac.destination);
+    out.connect(limit); limit.connect(ac.destination); dest = out;
     hiss = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const d = hiss.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -57,20 +57,23 @@
 
   // ---------- building blocks ----------
   // vol is the peak; the sound fades out over dur. "to" slides the pitch.
-  function shape(vol, t, dur, attack) {
+  // hold keeps it at full volume for a while first.
+  function shape(vol, t, dur, attack, hold = 0) {
     const a = ac.createGain();
     a.gain.setValueAtTime(0.0001, t);
     a.gain.linearRampToValueAtTime(vol, t + attack);
+    if (hold) a.gain.setValueAtTime(vol, t + attack + hold);
     a.gain.exponentialRampToValueAtTime(vol * 0.03, t + dur);
     a.gain.linearRampToValueAtTime(0, t + dur + 0.015);
-    a.connect(out);
+    a.connect(dest);
     return a;
   }
-  function tone(at, freq, dur, { type = 'square', vol = 0.12, to, attack = 0.004 } = {}) {
+  function tone(at, freq, dur, { type = 'square', vol = 0.12, to, attack = 0.004, hold } = {}) {
     const t = ac.currentTime + at, o = ac.createOscillator();
-    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (type.length) o.type = type; else o.setPeriodicWave(type);
+    o.frequency.setValueAtTime(freq, t);
     if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
-    o.connect(shape(vol, t, dur, attack)); o.start(t); o.stop(t + dur + 0.02);
+    o.connect(shape(vol, t, dur, attack, hold)); o.start(t); o.stop(t + dur + 0.02);
   }
   function noise(at, dur, { vol = 0.3, type = 'bandpass', freq = 1000, to, q = 1, attack = 0.004 } = {}) {
     const t = ac.currentTime + at, n = ac.createBufferSource(), f = ac.createBiquadFilter();
@@ -167,7 +170,69 @@
     },
   };
 
+  // ---------- menu music ----------
+  // An arcade tune in the same key as the sound effects. Each bar has 16 steps.
+  // Letters are notes of D major going up from a = D; "-" holds the note and "." is a rest.
+  // Bass: 0 is the chord's root, 1 is an octave up. Drums: higher numbers are louder.
+  const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+  const CHORDS = { D: [0, 4, 7], Em: [2, 5, 9], G: [5, 9, 12], A: [7, 11, 14], Bm: [9, 12, 16] };    // half steps above D
+  const TEMPO = 132, BASS = '0.1.0.1.0.1.0.1.', KICK = '5.......5.5.....', SNARE = '....5.......5...', HAT = '2.4.2.4.2.4.2.4.';
+  const SONG = [                                                // [chord, or two that split the bar; melody]
+    ['D', ''], ['G', ''], ['Bm', ''], ['A', ''],
+    ['D', 'h--e--h-j--h--j-'], ['D', 'l---j---h---....'], ['G', 'f--d--f-h--f--h-'], ['A', 'i---g---e---....'],
+    ['D', 'h--e--h-j--h--j-'], ['Bm', 'm---l-j-h---j---'], ['G A', 'k-j-i-h-i-j-k-i-'], ['D', 'h-----h-h---....'],
+    ['Bm', 'j---f---j-i-h-i-'], ['G', 'h---d---h-g-f-g-'], ['D', 'e---h---j---l---'], ['A', 'i-----j-i-g-e---'],
+    ['Bm', 'j---f---j-i-h-i-'], ['G', 'k---h---k-j-i-j-'], ['Em', 'i-k-m-k-i-k-m---'], ['A', 'l--l--l-g-h-i-g-'],
+  ];
+  const pitch = half => 146.83 * 2 ** (half / 12);
+  let wanted = false, timer = 0, bus = null, pulse = null, step = 0, nextAt = 0;
+
+  function playStep(n, at, len) {                               // len: seconds in one step
+    const bar = Math.floor(n / 16) % SONG.length, i = n % 16, [names, tune] = SONG[bar], split = names.split(' ');
+    const chord = CHORDS[split[i >= 8 ? split.length - 1 : 0]], low = chord[0] > 6 ? chord[0] - 12 : chord[0], key = tune[i];
+    if (key >= 'a') {
+      let held = 1; while (tune[i + held] === '-') held++;
+      const k = key.charCodeAt(0) - 97, hz = pitch(12 + Math.floor(k / 7) * 12 + MAJOR[k % 7]), t = held * len;
+      tone(at, hz, t * 0.95, { type: pulse, vol: 0.2, hold: t * 0.45 });
+      tone(at + len * 1.5, hz, t * 0.8, { type: pulse, vol: 0.045 });                          // a quiet echo
+    }
+    if (BASS[i] !== '.') tone(at, pitch(low + BASS[i] * 12), len * 1.8, { type: 'triangle', vol: 0.34, hold: len * 0.8 });
+    tone(at, pitch(24 + chord[[0, 1, 2, 1][i % 4]]), len * 0.9, { type: pulse, vol: tune ? 0.03 : 0.07 });                 // sparkle
+    const fill = bar % 4 === 3 && i > 12;                       // a short roll into the next four bars
+    if (KICK[i] > 0) thump(at, 150, KICK[i] * 0.1, 0.13);
+    if (SNARE[i] > 0 || fill) noise(at, 0.11, { freq: 1900, q: 0.6, vol: (+SNARE[i] || 3) * 0.06 });
+    if (HAT[i] > 0) noise(at, 0.03, { type: 'highpass', freq: 7000, vol: HAT[i] * 0.027 });
+  }
+  // Runs a few times a second and lines up the next half second of notes.
+  function keepPlaying() {
+    if (!ac || ac.state !== 'running') return;
+    const now = ac.currentTime;
+    if (!bus) {
+      bus = ac.createGain(); bus.gain.value = MUSIC; bus.connect(out);
+      step = 0; nextAt = now + 0.4;                             // a beat of quiet, so starting a drive with your first tap plays no music
+      if (!pulse) {                                             // the thin, buzzy wave of old consoles
+        const sines = new Float32Array(24), flat = new Float32Array(24);
+        for (let h = 1; h < 24; h++) sines[h] = Math.sin(h * Math.PI / 4) / h;
+        pulse = ac.createPeriodicWave(sines, flat);
+      }
+    }
+    if (nextAt < now) nextAt = now + 0.05;
+    dest = bus;
+    for (const len = 15 / TEMPO; nextAt < now + 0.5; nextAt += len) playStep(step++, nextAt - now, len);
+    dest = out;
+  }
+  function music(on) {
+    wanted = on;
+    if (on && !muted) { if (!timer) timer = setInterval(keepPlaying, 120); return; }
+    clearInterval(timer); timer = 0;
+    if (!bus) return;
+    const old = bus; bus = null;
+    old.gain.setTargetAtTime(0, ac.currentTime, 0.06);          // a quick fade
+    setTimeout(() => old.disconnect(), 1500);
+  }
+
   root.Sound = {
+    music,                                                      // on in the menus, off in a drive
     // Browsers only allow sound after a tap, so this runs on every tap until sound is on.
     unlock() {
       if (muted) return;
@@ -175,7 +240,7 @@
       if (ac && ac.state !== 'running') ac.resume().catch(() => {});
     },
     play(name, ...args) { if (ac && !muted && !root.document.hidden) SOUNDS[name](...args); },
-    mute(on) { muted = on; if (ac) out.gain.setTargetAtTime(on ? 0 : VOLUME, ac.currentTime, 0.015); },
+    mute(on) { muted = on; music(wanted); if (ac) out.gain.setTargetAtTime(on ? 0 : VOLUME, ac.currentTime, 0.015); },
     pause(on) { if (ac) (on ? ac.suspend() : ac.resume()).catch(() => {}); },
   };
 })(window);

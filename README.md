@@ -22,6 +22,7 @@ Then open http://localhost:8123 in a browser.
 | `rewards.js` | Coins, goals, and the shop's uniforms and fields, with their prices. Looks only, so the daily drive stays fair. |
 | `sound.js` | Sound effects and menu music, all made in code. Loudness settings are at the top. |
 | `style.css`, `index.html` | Page layout and colors |
+| `manifest.json`, `icon.png` | Name and icon when the game is added to a phone's home screen |
 | `tools/balance.js` | Bots that play hundreds of drives to check difficulty: `node tools/balance.js` |
 | `tools/preview/` | Builds the hosted preview: the game on `main` plus a list of what changed |
 | `tools/matrix.js` | How each play does against each defense: `node tools/matrix.js` |

@@ -6,7 +6,7 @@ body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100vh; he
 #newsbar span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
 #newsbar b { flex: none; text-decoration: underline; text-underline-offset: 3px; }
 .fresh #newsbar { background: var(--gold); color: var(--deep); }
-#newslist { display: none; position: absolute; inset: 100% 0 auto; max-height: calc(100vh - 44px); max-height: calc(100dvh - 44px); overflow-y: auto; padding: 16px 14px 24px; background: var(--deep); }
+#newslist { display: none; position: absolute; inset: 100% 0 auto; max-height: calc(100vh - 44px); max-height: calc(100dvh - 44px); overflow-y: auto; padding: 16px 14px max(24px, calc(var(--low) + 8px)); background: var(--deep); }
 .open #newslist { display: block; }
 #newslist h2 { margin: 0 0 4px; }
 #newslist > p { margin: 0 0 14px; font-size: 14px; color: var(--soft); }

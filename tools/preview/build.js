@@ -11,13 +11,16 @@ const MAIN = 'origin/main';
 // index.html and every script and stylesheet it loads from this project.
 const GAME = ['index.html', ...[...git('show', `${MAIN}:index.html`).matchAll(/(?:src|href)="([\w./-]+\.(?:js|css))"/g)].map(m => m[1])];
 
+// Files copied as they are: the home screen icon and the app's name card.
+const ASSETS = [...git('show', `${MAIN}:index.html`).matchAll(/href="([\w./-]+\.(?:png|json))"/g)].map(m => m[1]);
+
 // ---------- change feed ----------
 // Early commits saved under the name Claude, and who actually pushed them.
 const PUSHED_BY = {
   '0fbc1af818852224083712e227484f5c0b2f8317': 'joenasr',
   'f146ef29eb69a9cda20784cb7e122742a80d8202': 'joenasr',
 };
-const AREAS = [[/^sim\.js$/, 'Rules and difficulty'], [/^ui\.js$/, 'Screen and controls'], [/^sound\.js$/, 'Sound'], [/^rewards\.js$/, 'Rewards'], [/^(style\.css|index\.html)$/, 'Look and layout'],
+const AREAS = [[/^sim\.js$/, 'Rules and difficulty'], [/^ui\.js$/, 'Screen and controls'], [/^sound\.js$/, 'Sound'], [/^rewards\.js$/, 'Rewards'], [/^(style\.css|index\.html|icon\.png|manifest\.json)$/, 'Look and layout'],
   [/^(tools|\.github|\.claude)\//, 'Project tools'], [/\.md$/, 'Docs']];
 const area = f => (AREAS.find(([re]) => re.test(f)) || [0, 'Other files'])[1];
 
@@ -70,6 +73,7 @@ for (const c of feed) { delete c.files; delete c.landedAt; delete c.step; }
 // ---------- output ----------
 fs.mkdirSync(out, { recursive: true });
 for (const f of GAME) fs.writeFileSync(path.join(out, f), git('show', `${MAIN}:${f}`) + '\n');
+for (const f of ASSETS) fs.writeFileSync(path.join(out, f), execFileSync('git', ['show', `${MAIN}:${f}`], { cwd: __dirname }));
 for (const f of ['panel.css', 'panel.js', 'refresh.js']) fs.copyFileSync(path.join(__dirname, f), path.join(out, f));
 fs.writeFileSync(path.join(out, 'changes.json'), JSON.stringify(feed, null, 1) + '\n');
 

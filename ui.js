@@ -1,6 +1,7 @@
 // Daily Drive: screen, controls and saving. The rules live in sim.js.
 {
 const M = window.Menu, S = window.Sim, A = window.Sound, R = window.Rewards, $ = id => document.getElementById(id);
+if (navigator.standalone) document.documentElement.classList.add('app');      // opened from an iPhone home screen
 const cv = $('field'), g = cv.getContext('2d'), sheet = $('sheet');
 const PX = 5, MARGIN = 10, BW = S.WIDTH * PX + MARGIN * 2;   // low-res pixel buffer
 const AIM_GAIN = 46;                                          // yards per 200px pull

@@ -7,7 +7,9 @@
   const note = n => 146.83 * 2 ** (Math.floor(n / 5) + SCALE[((n % 5) + 5) % 5] / 12);
   const climb = yard => 5 + Math.round(Math.max(0, Math.min(100, yard)) / 100 * 5);   // field position to scale step
 
-  let ac = null, out = null, dest = null, hiss = null, crowd = null, muted = false, clearAt = 0;
+  let ac = null, out = null, fx = null, tunes = null, dest = null, hiss = null, crowd = null, muted = false, clearAt = 0;
+  const level = { music: 1, fx: 1 };                            // the player's two volume sliders, 0 to 1
+  const loud = v => v * v;                                      // ears hear volume this way, so the middle of a slider sounds like half
 
   function open() {
     const AC = root.AudioContext || root.webkitAudioContext;
@@ -16,7 +18,9 @@
     const limit = ac.createDynamicsCompressor();
     limit.threshold.value = -10; limit.ratio.value = 12; limit.attack.value = 0.002;
     out = ac.createGain(); out.gain.value = muted ? 0 : VOLUME;
-    out.connect(limit); limit.connect(ac.destination); dest = out;
+    out.connect(limit); limit.connect(ac.destination);
+    fx = ac.createGain(); fx.gain.value = loud(level.fx); fx.connect(out); dest = fx;
+    tunes = ac.createGain(); tunes.gain.value = loud(level.music); tunes.connect(out);
     hiss = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const d = hiss.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -208,7 +212,7 @@
     if (!ac || ac.state !== 'running') return;
     const now = ac.currentTime;
     if (!bus) {
-      bus = ac.createGain(); bus.gain.value = MUSIC; bus.connect(out);
+      bus = ac.createGain(); bus.gain.value = MUSIC; bus.connect(tunes);
       step = 0; nextAt = now + 0.4;                             // a beat of quiet, so starting a drive with your first tap plays no music
       if (!pulse) {                                             // the thin, buzzy wave of old consoles
         const sines = new Float32Array(24), flat = new Float32Array(24);
@@ -219,7 +223,7 @@
     if (nextAt < now) nextAt = now + 0.05;
     dest = bus;
     for (const len = 15 / TEMPO; nextAt < now + 0.5; nextAt += len) playStep(step++, nextAt - now, len);
-    dest = out;
+    dest = fx;
   }
   function music(on) {
     wanted = on;
@@ -248,6 +252,7 @@
     },
     play(name, ...args) { if (ac && !muted && !root.document.hidden) SOUNDS[name](...args); },
     mute(on) { muted = on; music(wanted); if (ac) out.gain.setTargetAtTime(on ? 0 : VOLUME, ac.currentTime, 0.015); },
+    volume(kind, v) { level[kind] = v; if (ac) (kind === 'fx' ? fx : tunes).gain.setTargetAtTime(loud(v), ac.currentTime, 0.015); },   // kind: 'music' or 'fx'
     pause(on) { if (ac) (on ? ac.suspend() : ac.resume()).catch(() => {}); },
   };
 })(window);

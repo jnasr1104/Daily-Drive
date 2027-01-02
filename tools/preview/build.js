@@ -79,6 +79,7 @@ if (!html.includes('</head>') || !html.includes('</body>')) throw new Error('ind
 const version = git('rev-parse', '--short=12', MAIN);
 fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({ version }) + '\n');
 fs.writeFileSync(page, html
+  .replace('<html', () => `<html data-version="${number.join('.')}"`)          // the game's info screen shows this
   .replace('</head>', () => '<link rel="stylesheet" href="panel.css">\n</head>')
   .replace('</body>', () => '<script src="panel.js"></script>\n<script src="refresh.js"></script>\n</body>')
   .replace(/((?:src|href)="[\w-]+\.(?:js|css))"/g, `$1?v=${version}"`));

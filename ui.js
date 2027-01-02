@@ -137,6 +137,22 @@ function goals() {
     return `<li class="${done ? 'done' : ''}"><span><b>${x.name}</b>${x.how}${n}</span><em>${done ? 'Done' : '+' + x.pay}</em></li>`;
   }).join('') + '</ul><button class="wide" id="back">Back</button>', { back: home });
 }
+// The i button: volume, version and credits.
+const CREDITS = [['Jason', 'Owner, lead creator &amp; dev'], ['Joseph', 'Creator &amp; dev']];
+function info() {
+  dress(); viewEnd = false; play = null; setMenu(true);
+  const version = document.documentElement.dataset.version;    // put there by tools/preview/build.js when the game is published
+  const slider = (kind, name) => `<label class="slider"><span>${name}</span><output id="${kind}-at"></output><input type="range" id="${kind}" min="0" max="100" step="5"></label>`;
+  show(`<div class="top"><h2>Info</h2><b>${version ? `Version ${version}` : 'Test copy'}</b></div>${slider('music', 'Music')}${slider('fx', 'Sound effects')}
+    <h3>Credits</h3><dl class="credits">${CREDITS.map(([who, what]) => `<div><dt>${who}</dt><dd>${what}</dd></div>`).join('')}</dl>
+    <button class="wide" id="back">Back</button>`, { back: home });
+  for (const kind of ['music', 'fx']) {
+    const bar = $(kind), label = () => { bar.style.setProperty('--at', bar.value + '%'); $(kind + '-at').textContent = bar.value === '0' ? 'Off' : bar.value + '%'; };
+    bar.value = Math.round(volume[kind] * 100); label();
+    bar.oninput = () => { volume[kind] = bar.value / 100; A.volume(kind, volume[kind]); label(); if (muted) setMuted(false); };
+    bar.onchange = () => { store.set('volume', volume); if (kind === 'fx') A.play('pick', 1); };          // let go to hear how loud it is
+  }
+}
 // What this drive paid, and how close the next thing in the shop is.
 function earned() {
   const lines = drive.paid;
@@ -342,13 +358,17 @@ function target() {
 for (const type of ['pointerdown', 'pointerup', 'keydown', 'click']) addEventListener(type, () => A.unlock(), true);
 document.addEventListener('visibilitychange', () => A.pause(document.hidden));
 let muted = !!store.get('muted');
+const volume = { music: 1, fx: 1, ...store.get('volume') };
+for (const kind of ['music', 'fx']) A.volume(kind, volume[kind]);
+function setMuted(on) { muted = on; store.set('muted', muted); showSound(); A.unlock(); }
 function showSound() {
   A.mute(muted);
   $('sound').setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
   $('sound').innerHTML = `<svg viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 4h2v4H1zM3 3h1v6H3zM4 2h1v8H4zM5 1h1v10H5z${muted ? 'M7 4h1v1H7zM8 5h1v1H8zM9 6h1v1H9zM10 7h1v1h-1zM10 4h1v1h-1zM9 5h1v1H9zM8 6h1v1H8zM7 7h1v1H7z' : 'M7 4h1v4H7zM9 3h1v6H9z'}"/></svg>`;
 }
 $('menu').onclick = () => { A.play('tap'); home(); };
-$('sound').onclick = () => { muted = !muted; store.set('muted', muted); showSound(); A.unlock(); A.play('sound'); };
+$('sound').onclick = () => { setMuted(!muted); A.play('sound'); };
+$('info').onclick = () => { A.play('tap'); if ($('music')) home(); else info(); };
 showSound();
 
 // Sounds that follow the play from frame to frame.

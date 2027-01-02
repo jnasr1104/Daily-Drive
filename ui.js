@@ -85,7 +85,14 @@ function show(html, handlers = {}) {
 const cue = (fn, ...sound) => Object.assign(() => { A.play(...sound); fn(); }, { cue: true });
 // stadium: show the dancing stadium behind the menu. The shop shows the real field instead, to preview colors.
 function setMenu(on, stadium = on) { $('game').classList.toggle('menu', on); $('game').classList.toggle('stadium', stadium); atHome(false); A.music(on); }
-const atHome = on => $('game').classList.toggle('home', on);
+const atHome = on => { $('game').classList.toggle('home', on); fitSign(); };
+// The title sign is two big lines, or one small line on short screens. Goals and Info need the room, so it's small there too unless the screen is very tall.
+function fitSign() {
+  const game = $('game'), w = game.clientWidth, h = game.clientHeight, narrow = w <= 480;
+  game.style.setProperty('--w', w + 'px');
+  game.classList.toggle('narrow', narrow);
+  game.classList.toggle('small', h <= (!game.classList.contains('home') ? 960 : narrow ? 780 : 720));
+}
 // The menu button hides while a play is moving, since leaving then would waste the down,
 // and while the clock is running, so the menu can't be used as a free timeout.
 function showMenuButton() {
@@ -137,15 +144,29 @@ function goals() {
     return `<li class="${done ? 'done' : ''}"><span><b>${x.name}</b>${x.how}${n}</span><em>${done ? 'Done' : '+' + x.pay}</em></li>`;
   }).join('') + '</ul><button class="wide" id="back">Back</button>', { back: home });
 }
-// The i button: volume, version and credits.
+// The i button: volume and credits on one tab, how to play on the other.
 const CREDITS = [['Jason', 'Owner, lead creator &amp; dev'], ['Joseph', 'Creator &amp; dev']];
-function info() {
+// Keep these in step with the rules in sim.js and the pay in rewards.js.
+const GUIDE = [
+  ['Winning', 'Score before the clock hits zero. You get 4 downs to gain 10 yards, then 4 more each time you make it. An interception ends the drive.'],
+  ['Passing', 'Tap to snap, pull back, and let go to throw. Pull farther to throw farther, and lead your receiver.'],
+  ['Running', 'Hold and slide left or right to steer your runner, or a receiver after a catch. Arrow keys work too.'],
+  ['Kicking', 'If a field goal is enough to win, you can kick once you pass midfield. Tap to aim, then tap when the bar is past the white line. Aim into the wind.'],
+  ['The clock', 'It keeps running after a tackle. Incomplete passes and running out of bounds stop it. So do timeouts, and spiking the ball, which costs a down.'],
+  ['Daily Drive', 'Everyone gets the same drive each day, and you get one try. Practice as much as you like.'],
+  ['Coins', 'Earn them from drives, win streaks and goals. Spend them in the shop on uniforms and fields, which only change how the game looks.'],
+];
+function info(tab = 'settings') {
   dress(); viewEnd = false; play = null; setMenu(true);
   const version = document.documentElement.dataset.version;    // put there by tools/preview/build.js when the game is published
   const slider = (kind, name) => `<label class="slider"><span>${name}</span><output id="${kind}-at"></output><input type="range" id="${kind}" min="0" max="100" step="5"></label>`;
-  show(`<div class="top"><h2>Info</h2><b>${version ? `Version ${version}` : 'Test copy'}</b></div>${slider('music', 'Music')}${slider('fx', 'Sound effects')}
+  const top = `<div class="top"><h2>Info</h2><b>${version ? `Version ${version}` : 'Test copy'}</b></div><div class="row tabs">` +
+    [['settings', 'Settings'], ['guide', 'How to play']].map(([id, name]) => `<button id="tab-${id}" aria-pressed="${id === tab}">${name}</button>`).join('') + '</div>';
+  const go = { back: home, 'tab-settings': () => info(), 'tab-guide': () => info('guide') };
+  if (tab === 'guide') return show(`${top}<ul class="goals guide">${GUIDE.map(([what, how]) => `<li><span><b>${what}</b>${how}</span></li>`).join('')}</ul><button class="wide" id="back">Back</button>`, go);
+  show(`${top}${slider('music', 'Music')}${slider('fx', 'Sound effects')}
     <h3>Credits</h3><dl class="credits">${CREDITS.map(([who, what]) => `<div><dt>${who}</dt><dd>${what}</dd></div>`).join('')}</dl>
-    <button class="wide" id="back">Back</button>`, { back: home });
+    <button class="wide" id="back">Back</button>`, go);
   for (const kind of ['music', 'fx']) {
     const bar = $(kind), label = () => { bar.style.setProperty('--at', bar.value + '%'); $(kind + '-at').textContent = bar.value === '0' ? 'Off' : bar.value + '%'; };
     bar.value = Math.round(volume[kind] * 100); label();
@@ -368,7 +389,7 @@ function showSound() {
 }
 $('menu').onclick = () => { A.play('tap'); home(); };
 $('sound').onclick = () => { setMuted(!muted); A.play('sound'); };
-$('info').onclick = () => { A.play('tap'); if ($('music')) home(); else info(); };
+$('info').onclick = () => { A.play('tap'); if ($('tab-guide')) home(); else info(); };
 showSound();
 
 // Sounds that follow the play from frame to frame.
@@ -387,6 +408,7 @@ function listen() {
 // ---------- drawing ----------
 let BH = 300;
 function resize() {
+  fitSign();
   const r = cv.getBoundingClientRect(); if (!r.width) return;
   BH = Math.round(BW * r.height / r.width); cv.width = BW * 2; cv.height = BH * 2; g.setTransform(2, 0, 0, 2, 0, 0); g.imageSmoothingEnabled = false; if (drive) frameTeam();
 }
